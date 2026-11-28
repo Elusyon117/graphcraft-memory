@@ -168,10 +168,39 @@ def parse_reply(text: str) -> dict:
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end <= start:
         raise ValueError("no JSON object in the reply")
-    batch = json.loads(text[start:end + 1])
+    raw = text[start:end + 1]
+    try:
+        batch = json.loads(raw)
+    except json.JSONDecodeError:
+        batch = json.loads(escape_stray_quotes(raw))  # still broken: the caller counts a failed try
     if not isinstance(batch, dict):
         raise ValueError("the reply is not a JSON object")
     return batch
+
+
+_CLOSES = re.compile(r'\s*(?:[:}\]]|,\s*["{\[\]}]|$)')
+
+
+def escape_stray_quotes(raw: str) -> str:
+    """The small model's usual JSON slip: a quote inside a string ("Retry "twice" now") left unescaped. A quote in a
+    string ends it only when JSON punctuation follows; any other quote there is escaped."""
+    out, in_str, i = [], False, 0
+    while i < len(raw):
+        c = raw[i]
+        if in_str and c == "\\":
+            out.append(raw[i:i + 2])
+            i += 2
+            continue
+        if c == '"':
+            if not in_str:
+                in_str = True
+            elif _CLOSES.match(raw, i + 1):
+                in_str = False
+            else:
+                c = '\\"'
+        out.append(c)
+        i += 1
+    return "".join(out)
 
 
 def strip_type_words(batch: dict) -> dict:

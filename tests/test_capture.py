@@ -57,6 +57,15 @@ class CaptureTest(unittest.TestCase):
         del os.environ["GRAPHCRAFT_DB"]
         self.tmp.cleanup()
 
+    def test_reply_with_unescaped_quotes_still_parses(self):
+        broken = ('```json\n{"nodes": [{"name": "Retry", "type": "DECISION", "description": "Says "twice", '
+                  'then "Pay: not listed" and a \\"kept\\" quote"}], "edges": []}\n```')
+        batch = capture.parse_reply(broken)
+        self.assertEqual(batch["nodes"][0]["description"],
+                         'Says "twice", then "Pay: not listed" and a "kept" quote')
+        with self.assertRaises(json.JSONDecodeError):
+            capture.parse_reply('{"nodes": [}')
+
     def job(self, messages, sid="s1", name=None):
         path = capture.queue_dir() / (name or f"{sid}-{time.time_ns()}.json")
         path.write_text(json.dumps({"version": 1, "sessionId": sid, "project": PROJECT, "trigger": "end",
