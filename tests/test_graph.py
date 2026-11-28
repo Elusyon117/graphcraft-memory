@@ -167,7 +167,7 @@ class GraphTest(unittest.TestCase):
         self.assertEqual(recall.short_origin("file:c:/users/me/repo/src/templatekit.ts"), "file:templatekit.ts")
         self.assertEqual(recall.short_origin("feeder:zonecraft:crashes"), "feeder:zonecraft:crashes")
         self.assertEqual(recall.age(0, 10 ** 9), "")
-        self.assertEqual(recall.age(10 ** 9 - 3 * 86400 - 5, 10 ** 9), ", 3d old")
+        self.assertEqual(recall.age(10 ** 9 - 3 * 86400 - 5, 10 ** 9), ", saved 3d ago")
         self.assertEqual(recall.age(10 ** 9 - 3600, 10 ** 9), "")
 
     def test_long_lines_run_out_of_budget_without_failing(self):

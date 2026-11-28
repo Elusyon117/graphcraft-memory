@@ -143,9 +143,9 @@ def walk(db, seeds: set, hops: int, later: dict | None = None) -> dict:
 
 
 def age(created: float, now: float) -> str:
-    """', 12d old' once a fact is a day old: an old fact is the one most likely overtaken by the code."""
+    """', saved 12d ago' once a fact is a day old: when memory learned it, not when it was decided."""
     days = int((now - created) // 86400) if created else 0
-    return f", {days}d old" if days >= 1 else ""
+    return f", saved {days}d ago" if days >= 1 else ""
 
 
 def short_origin(origin: str) -> str:
