@@ -66,7 +66,8 @@ def weight(predicate: str, *types: str) -> float:
     return WEIGHT.get(predicate, 1) + (1 if WEIGHTY_TYPES & set(types) else 0)
 STOP = {"the", "and", "for", "with", "this", "that", "what", "why", "how", "when", "where", "who", "was", "are",
         "you", "can", "did", "does", "not", "but", "from", "into", "then", "there", "it's", "its", "our", "your"}
-HEADER = "graphcraft-memory (linked to this message; may be out of date, files win):"
+HEADER = ("graphcraft-memory (linked to this message; may be out of date: files win, and a fact they disprove is"
+          " retired with memory_remember):")
 
 
 def ngrams(text: str) -> list:
@@ -139,6 +140,12 @@ def walk(db, seeds: set, hops: int, later: dict | None = None) -> dict:
                     nxt.add(b)
         frontier = nxt
     return depth
+
+
+def age(created: float, now: float) -> str:
+    """', 12d old' once a fact is a day old: an old fact is the one most likely overtaken by the code."""
+    days = int((now - created) // 86400) if created else 0
+    return f", {days}d old" if days >= 1 else ""
 
 
 def short_origin(origin: str) -> str:
@@ -326,13 +333,14 @@ def recall(prompt: str, cwd: str = "", hops: int | None = None, db=None, max_fac
             continue
         seen.add(key)
         triples.append({"source": row[0], "predicate": row[1], "target": row[2],
-                        "origin": f"{row[5]}:{row[6]}", "near": rank(row)[1],
+                        "origin": f"{row[5]}:{row[6]}", "near": rank(row)[1], "created": row[8],
                         "source_id": row[3], "target_id": row[4]})
         used |= {row[3], row[4]}
 
     # What this session was already given still sits in the conversation: send only what is new (the pane still
     # lists everything recalled, marked "again"). Kept per session in a small file, so warm and cold runs agree.
     sent = _load_sent(session) if session else set()
+    now = time.time()
     lines, size, new_keys, again = [], len(HEADER), [], 0
     for t in triples[:max_facts]:
         k = "f:" + "|".join((t["source_id"], t["predicate"], t["target_id"]))
@@ -340,7 +348,7 @@ def recall(prompt: str, cwd: str = "", hops: int | None = None, db=None, max_fac
         if t["again"]:
             again += 1
             continue
-        line = f"{t['source']} --[{t['predicate']}]--> {t['target']}   ({short_origin(t['origin'])})"
+        line = f"{t['source']} --[{t['predicate']}]--> {t['target']}   ({short_origin(t['origin'])}{age(t['created'], now)})"
         if size + len(line) > max_chars:
             break
         lines.append(line)

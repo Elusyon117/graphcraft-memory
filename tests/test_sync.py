@@ -72,6 +72,27 @@ class SyncTest(unittest.TestCase):
         self.assertTrue(recall.recall("the sit crash again")["facts"])
         self.assertTrue(recall.recall("did we choose the linked anim approach?")["facts"])
 
+    def test_sync_folder_keeps_both_pcs_in_step(self):
+        shared = str(self.root / "OneDrive" / "memory")
+        names = iter(["laptop", "gaming", "laptop"])
+        orig = sync.pc_name
+        sync.pc_name = lambda: current  # noqa: E731 - each "PC" writes its own file
+        try:
+            for current in names:
+                self.pc(current)
+                out = sync.run() if sync.folder(sync._sync_state()) else sync.setup(shared)  # noqa: SLF001
+                self.assertNotIn("error", out, out)
+        finally:
+            sync.pc_name = orig
+        self.assertEqual(sorted(p.name for p in Path(shared).glob("*.json")), ["gaming.json", "laptop.json"])
+        both = {("Campfires", "decided", "Linked layer"), ("Swap crash", "fixed_by", "Linked layer"),
+                ("Campfires", "blocked_by", "Bedroll clash")}
+        self.assertEqual(self.live(), both)  # the laptop, after the gaming PC wrote its file
+        self.pc("gaming")
+        self.assertEqual(self.live(), both)
+        self.assertEqual(sync.off(), {"sync": "off"})
+        self.assertEqual(sync.run(), {"sync": "off"})
+
     def test_importing_twice_changes_nothing(self):
         self.move("laptop", "gaming")
         again = sync.import_(self.file)

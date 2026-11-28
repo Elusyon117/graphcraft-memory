@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.17.1-7F77DD">
+  <img alt="version" src="https://img.shields.io/badge/version-0.18.0-7F77DD">
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-1D9E75">
   <img alt="Python standard library only" src="https://img.shields.io/badge/python-stdlib%20only-378ADD">
   <img alt="offline" src="https://img.shields.io/badge/memory-stays%20on%20your%20PC-888780">
@@ -28,12 +28,12 @@ You ask *"why did we pick resumable uploads for Tidepool?"*. Before Claude reads
 graph the pictures here are made from; real ones look the same):
 
 ```text
-graphcraft-memory (linked to this message; may be out of date, files win):
+graphcraft-memory (linked to this message; may be out of date: files win, and a fact they disprove is retired with memory_remember):
 Tidepool --[decided]--> Resumable uploads   (s:654a0668)
 Resumable uploads --[because]--> Upload timeouts   (s:654a0668)
 Upload timeouts --[fixed_by]--> Resumable uploads   (s:654a0668)
-Tidepool --[decided]--> Server-side rendering   (s:9c090f94)
-Tidepool --[uses]--> Postgres   (s:9c090f94)
+Tidepool --[decided]--> Server-side rendering   (s:9c090f94, 12d old)
+Tidepool --[uses]--> Postgres   (s:9c090f94, 12d old)
 …
 where:
   Resumable uploads: Uploads go in 5 MB chunks that can resume.
@@ -169,6 +169,7 @@ Update later with `claude plugin marketplace update elusyon-graphcraft-memory`, 
 | `/graph-merge [<name> into <name>]` | List nodes likely saved twice under two names, or join one pair; `/graph-merge undo` takes the last join back (also in the pane's Duplicates section). |
 | `/graph-export` | Save all memory to one file in Downloads. |
 | `/graph-import <file>` | Merge an export on another PC (a copy of the graph is kept first; importing twice changes nothing). |
+| `/graph-sync <folder>` | Keep two PCs in step through a synced folder, e.g. `/graph-sync %OneDrive%/graphcraft-memory-sync` on each PC. Each PC writes only its own file; the other PCs' files are merged at session start. `/graph-sync` syncs now, `/graph-sync off` stops. |
 
 Claude also gets two tools: `memory_search` digs further than the automatic recall, and `memory_remember` saves a
 decision, fix or preference the moment it is settled, under the current session, so undo takes it out like any

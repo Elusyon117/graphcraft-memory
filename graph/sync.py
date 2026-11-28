@@ -2,6 +2,9 @@ r"""Moving memory between PCs: export the whole graph to one JSON file, import (
 
     py -I sync.py export [FILE]     default ~/Downloads/graphcraft-memory-YYYY-MM-DD.json
     py -I sync.py import FILE       merge FILE into this PC's graph (a copy of the graph is kept first)
+    py -I sync.py setup FOLDER      keep memory in step through FOLDER (a OneDrive or other synced folder), then sync
+    py -I sync.py run               merge the other PCs' files from the sync folder, then write this PC's own
+    py -I sync.py off               stop syncing (the files in the folder stay)
 
 Import merges, it never replaces, so both PCs can keep working and swap files again later; importing the same file
 twice changes nothing. Nodes are content-addressed (store.entity_id), so the same node from either PC is one node.
@@ -16,6 +19,8 @@ Prints one JSON object.
 import argparse
 import json
 import os
+import platform
+import re
 import sqlite3
 import sys
 import time
@@ -160,6 +165,81 @@ def import_(file: str) -> dict:
     return {"imported": str(file), "backup": backup, **added}
 
 
+def _sync_file() -> Path:
+    return store.db_path().parent / "sync.json"
+
+
+def _sync_state() -> dict:
+    try:
+        st = json.loads(_sync_file().read_text(encoding="utf-8"))
+        return st if isinstance(st, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_sync(st: dict) -> None:
+    _sync_file().parent.mkdir(parents=True, exist_ok=True)
+    _sync_file().write_text(json.dumps(st, indent=2), encoding="utf-8")
+
+
+def pc_name() -> str:
+    return re.sub(r"[^A-Za-z0-9_-]", "_", platform.node() or "this-pc")
+
+
+def folder(st: dict) -> Path | None:
+    """The folder as saved, with %OneDrive% and ~ expanded here: the same setting names each PC's own OneDrive."""
+    raw = st.get("folder")
+    return Path(os.path.expanduser(os.path.expandvars(raw))) if isinstance(raw, str) and raw else None
+
+
+def setup(raw: str) -> dict:
+    path = Path(os.path.expanduser(os.path.expandvars(raw)))
+    if "%" in str(path) or "$" in str(path):
+        return {"error": f"{raw}: a variable in it is not set on this PC"}
+    path.mkdir(parents=True, exist_ok=True)
+    st = _sync_state()
+    st["folder"] = raw
+    _save_sync(st)
+    return run()
+
+
+def off() -> dict:
+    st = _sync_state()
+    st.pop("folder", None)
+    _save_sync(st)
+    return {"sync": "off"}
+
+
+def run() -> dict:
+    """Each PC writes only its own file (<pc>.json), so two PCs never write the same file; each file from another PC
+    is merged when it changed since it was last merged here. Merging is idempotent, so a repeat costs nothing."""
+    st = _sync_state()
+    where = folder(st)
+    if where is None:
+        return {"sync": "off"}
+    if not where.is_dir():
+        return {"error": f"sync folder {where} is missing"}
+    me, seen, merged, problems = pc_name(), st.get("seen", {}), [], []
+    for f in sorted(where.glob("*.json")):
+        if f.stem == me:
+            continue
+        mtime = f.stat().st_mtime
+        if seen.get(f.stem) == mtime:
+            continue
+        out = import_(str(f))
+        if "error" in out:
+            problems.append(out["error"])
+            continue
+        seen[f.stem] = mtime
+        merged.append({"pc": f.stem, "nodes": out["nodes"], "facts": out["facts"], "retired": out["retired"]})
+    st["seen"] = seen
+    exported = export(str(where / f"{me}.json"))
+    st["lastSync"] = time.time()
+    _save_sync(st)
+    return {"sync": str(where), "pc": me, "merged": merged, "problems": problems,
+            "exported": exported.get("facts", 0) if "error" not in exported else exported["error"]}
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -167,11 +247,16 @@ def main(argv=None) -> int:
     ex.add_argument("file", nargs="?", default="")
     im = sub.add_parser("import")
     im.add_argument("file")
+    su = sub.add_parser("setup")
+    su.add_argument("folder")
+    sub.add_parser("run")
+    sub.add_parser("off")
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     try:
-        out = export(args.file) if args.cmd == "export" else import_(args.file)
+        out = {"export": lambda: export(args.file), "import": lambda: import_(args.file),
+               "setup": lambda: setup(args.folder), "run": run, "off": off}[args.cmd]()
     except Exception as e:  # noqa: BLE001 - one JSON answer either way
         out = {"error": f"{type(e).__name__}: {e}"}
     print(json.dumps(out))

@@ -168,11 +168,10 @@ def parse_reply(text: str) -> dict:
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end <= start:
         raise ValueError("no JSON object in the reply")
-    raw = text[start:end + 1]
     try:
-        batch = json.loads(raw)
+        batch = json.JSONDecoder().raw_decode(text, start)[0]  # whatever follows the object (a note) is ignored
     except json.JSONDecodeError:
-        batch = json.loads(escape_stray_quotes(raw))  # still broken: the caller counts a failed try
+        batch = json.loads(escape_stray_quotes(text[start:end + 1]))  # still broken: the caller asks for a fix
     if not isinstance(batch, dict):
         raise ValueError("the reply is not a JSON object")
     return batch
@@ -228,10 +227,15 @@ def strip_type_words(batch: dict) -> dict:
 def apply(file: str, reply_file: str) -> dict:
     job = _read(file)
     project = job.get("project", "")
+    text = Path(reply_file).read_text(encoding="utf-8-sig")
+    Path(reply_file).unlink(missing_ok=True)
     try:
-        batch = parse_reply(Path(reply_file).read_text(encoding="utf-8-sig"))
-    finally:
-        Path(reply_file).unlink(missing_ok=True)
+        batch = parse_reply(text)
+    except ValueError:  # kept beside failed jobs, so a reply that will not parse can be looked at
+        kept = data_dir() / "failed" / (Path(file).stem + ".reply.txt")
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.write_text(text, encoding="utf-8")
+        raise
     batch = strip_type_words(batch)
     batch["scope"] = project or "global"
     for n in batch.get("nodes", []):
@@ -330,6 +334,28 @@ def promote_drafts() -> list:
     return moved
 
 
+RETRY_FAILED_S = 24 * 3600  # a conversation that failed every try gets one more a day: memory is never given up on
+
+
+def retry_failed() -> None:
+    dest = data_dir() / "failed"
+    if not dest.exists():
+        return
+    for p in dest.glob("*.json"):
+        if time.time() - p.stat().st_mtime < RETRY_FAILED_S:
+            continue
+        job = _read(str(p))
+        job["tries"] = MAX_TRIES - 1  # one try; failing it waits another day
+        queue_dir().mkdir(parents=True, exist_ok=True)
+        (queue_dir() / p.name).write_text(json.dumps(job), encoding="utf-8")
+        p.unlink(missing_ok=True)
+
+
+def failed_count() -> int:
+    dest = data_dir() / "failed"
+    return len(list(dest.glob("*.json"))) if dest.exists() else 0
+
+
 def pending() -> dict:
     promote_drafts()
     if working_dir().exists():
@@ -337,8 +363,9 @@ def pending() -> dict:
             if time.time() - p.stat().st_mtime > STALE_S:
                 queue_dir().mkdir(parents=True, exist_ok=True)
                 p.replace(queue_dir() / p.name)
+    retry_failed()
     files = sorted(queue_dir().glob("*.json"), key=lambda p: p.stat().st_mtime) if queue_dir().exists() else []
-    return {"files": [str(p) for p in files]}
+    return {"files": [str(p) for p in files], "failed": failed_count()}
 
 
 def claim(file: str) -> dict:

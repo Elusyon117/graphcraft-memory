@@ -246,6 +246,19 @@ class CaptureTest(unittest.TestCase):
         self.assertTrue(out["gaveUp"])
         self.assertEqual(capture.pending()["files"], [])
         self.assertTrue((capture.data_dir() / "failed" / "s1-1.json").exists())
+        self.assertEqual(capture.pending()["failed"], 1)
+        day_old = time.time() - capture.RETRY_FAILED_S - 1  # a day later it is queued for one more try
+        os.utime(capture.data_dir() / "failed" / "s1-1.json", (day_old, day_old))
+        self.assertEqual(len(capture.pending()["files"]), 1)
+        out = capture.fail(capture.claim(capture.pending()["files"][0])["claimed"], "again")
+        self.assertTrue(out["gaveUp"])
+
+    def test_unparsable_reply_is_kept_and_trailing_note_ignored(self):
+        file = capture.claim(self.job(conversation(3), name="s1-2.json"))["claimed"]
+        with self.assertRaises(ValueError):
+            capture.apply(file, self.reply('{"nodes": [}'))
+        self.assertEqual((capture.data_dir() / "failed" / "s1-2.reply.txt").read_text(encoding="utf-8"), '{"nodes": [}')
+        self.assertEqual(capture.parse_reply('{"a": 1}\nNote: {braces} here'), {"a": 1})
 
     # --- drafts (the running copy the mod rewrites after every reply) ---
 

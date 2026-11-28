@@ -20,6 +20,8 @@ import type { Clawd, Dupes, DupePair, Fixing, PaneFact, PaneView, Searched, Used
 //   graph/dupes.py suggests, the person decides, Undo puts it back
 // - /graph-rename (and Rename in the pane): give a session your own name; a later capture never replaces it
 // - /graph-export, /graph-import: carry memory to another PC as one file; import merges (graph/sync.py)
+// - /graph-sync <folder>: keep PCs in step through a synced folder (OneDrive); merged at session start, written after
+//   each capture
 // - the Memory pane (/graph-pane): search memory, facts used for the prompt, facts learned last session, open
 //   problems; Forget or Fix any fact (Fix: pick the right link, or tell Claude what is true);
 //   and a brief band above the prompt until the first message
@@ -29,6 +31,9 @@ const RECALL_TIMEOUT_MS = 5000
 const CAPTURE_TIMEOUT_MS = 30000
 const MAX_PROMPT_CHARS = 8000
 const EXTRACT_MAX_TOKENS = 4096
+const FIX_JSON_SYSTEM =
+  'The text below was meant to be one JSON object but does not parse. Return it as one valid JSON object: keep every ' +
+  'node, edge and field as it is, escape quotes inside strings, add missing commas or brackets. Return only the JSON.'
 
 type Json = Record<string, unknown>
 type Turn = { role: string; text: string }
@@ -228,7 +233,14 @@ async function drain($: Engine, model: string, from = 'earlier conversation'): P
       }
       const replyFile = file.replace(/\.json$/, '.reply.txt')
       await $.fs.write(replyFile, reply.text)
-      const applied = await runPy($, 'capture.py', ['apply', file, replyFile], CAPTURE_TIMEOUT_MS)
+      let applied = await runPy($, 'capture.py', ['apply', file, replyFile], CAPTURE_TIMEOUT_MS)
+      if (typeof applied?.error === 'string' && /JSON|no JSON object/.test(applied.error)) {
+        const fixed = await $.model.complete({ model, system: FIX_JSON_SYSTEM, prompt: `Parse error: ${applied.error}\n\n${reply.text}`, maxTokens: EXTRACT_MAX_TOKENS })
+        if (fixed.isAnswered) {
+          await $.fs.write(replyFile, fixed.text)
+          applied = await runPy($, 'capture.py', ['apply', file, replyFile], CAPTURE_TIMEOUT_MS)
+        }
+      }
       if (!applied || typeof applied.error === 'string') {
         await runPy($, 'capture.py', ['fail', file, String(applied?.error ?? 'apply failed')], CAPTURE_TIMEOUT_MS)
         continue
@@ -242,6 +254,27 @@ async function drain($: Engine, model: string, from = 'earlier conversation'): P
     draining = false
   }
   if (facts > 0) $.ui.toast(`memory: +${plural(facts, 'fact')} from ${from === 'this conversation' ? from : plural(sessions, from)}`)
+  if (facts > 0) await syncNow($) // the other PC sees this at its next session start
+}
+
+/** Merges the other PCs' memory from the sync folder and writes this PC's (graph/sync.py run). Never throws. */
+async function syncNow($: Engine): Promise<Json | undefined> {
+  const out = await runPy($, 'sync.py', ['run'], CAPTURE_TIMEOUT_MS)
+  for (const p of Array.isArray(out?.problems) ? (out.problems as string[]) : []) $.ui.log(`graphcraft-memory: sync: ${p}`, { to: 'debug' })
+  return out
+}
+
+function syncText(out: Json | undefined): string {
+  if (!out) return 'Sync failed (is Python 3 installed?).'
+  if (typeof out.error === 'string') return `Sync failed: ${out.error}`
+  if (out.sync === 'off') return 'Sync is off. Turn it on with /graph-sync <folder>, e.g. /graph-sync %OneDrive%/graphcraft-memory-sync'
+  const merged = Array.isArray(out.merged) ? (out.merged as Json[]) : []
+  const lines = [`Syncing through ${slash(String(out.sync))} as ${String(out.pc)}.`]
+  for (const m of merged) lines.push(`  from ${String(m.pc)}: +${plural(Number(m.facts), 'fact')}, +${plural(Number(m.nodes), 'node')}, ${Number(m.retired)} retired`)
+  if (merged.length === 0) lines.push('  nothing new from other PCs')
+  lines.push(`  wrote ${plural(Number(out.exported ?? 0), 'fact')} for the other PCs`)
+  for (const p of Array.isArray(out.problems) ? (out.problems as string[]) : []) lines.push(`  problem: ${p}`)
+  return lines.join('\n')
 }
 
 /** Reads the project's docs (graph/docs.py): front-matter at once, changed key docs through the model. Never throws. */
@@ -303,6 +336,8 @@ async function memoryReport($: Engine): Promise<string> {
   if (draining) lines.push('Reading earlier conversations right now: run /graph-memory again in a few seconds.')
   const waiting = Array.isArray(queued?.files) ? queued.files.length : 0
   if (waiting > 0) lines.push(`${plural(waiting, 'conversation')} waiting to be read`)
+  const failedJobs = Number(queued?.failed ?? 0)
+  if (failedJobs > 0) lines.push(`${plural(failedJobs, 'conversation')} could not be read yet; each is tried again once a day`)
   const captures = Array.isArray(recent?.captures) ? (recent.captures as Json[]) : []
   if (captures.length > 0) lines.push('', 'Recent:')
   for (const c of captures) {
@@ -585,6 +620,10 @@ export const register: Register = (on, options) => {
       description: 'graphcraft-memory: merge a /graph-export file from another PC into this one',
     })
     await $.command.register({
+      name: 'graph-sync',
+      description: 'graphcraft-memory: sync memory between PCs: /graph-sync <folder> to start, /graph-sync now, /graph-sync off',
+    })
+    await $.command.register({
       name: 'graph-rename',
       description: 'graphcraft-memory: name a session: /graph-rename <session id or last> <name>',
     })
@@ -626,6 +665,13 @@ export const register: Register = (on, options) => {
       if (art?.lit && art.idle) await update($, clawd, () => art as unknown as Clawd)
       // The pane opens by itself until the person closes it; /graph-pane brings it back.
       if ((await $.store.get('paneClosed')) !== true) await $.ui.open({ id: PANE, title: 'Memory', rows: PANE_ROWS })
+      // The other PCs' memory first, so this session recalls their work too (graph/sync.py; off until /graph-sync).
+      const synced = await syncNow($)
+      const fromOthers = (Array.isArray(synced?.merged) ? (synced.merged as Json[]) : []).reduce((n, m) => n + Number(m.facts ?? 0), 0)
+      if (fromOthers > 0) {
+        $.ui.toast(`memory: +${plural(fromOthers, 'fact')} from your other PC`)
+        await refreshView($)
+      }
       // Other mods' facts (graph/feeders.py): only files that changed since the last session start are read.
       const fed = await runPy($, 'feeders.py', ['run'], CAPTURE_TIMEOUT_MS)
       for (const p of Array.isArray(fed?.problems) ? (fed.problems as string[]) : [])
@@ -1003,6 +1049,13 @@ export const register: Register = (on, options) => {
   on('command.run', { command: 'graph-memory' }, async $ => ({ text: await memoryReport($) }))
 
   const pathArg = (args: string) => args.trim().replace(/^(["'])(.*)\1$/, '$2')
+
+  on('command.run', { command: 'graph-sync' }, async ($, e) => {
+    const arg = pathArg(e.args)
+    if (arg === 'off') return { text: (await runPy($, 'sync.py', ['off'], CAPTURE_TIMEOUT_MS)) ? 'Sync is off. The files in the folder stay.' : 'Could not turn sync off.' }
+    if (arg === '' || arg === 'now') return { text: syncText(await syncNow($)) }
+    return { text: syncText(await runPy($, 'sync.py', ['setup', arg], CAPTURE_TIMEOUT_MS)) }
+  })
 
   on('command.run', { command: 'graph-export' }, async ($, e) => {
     const out = await runPy($, 'sync.py', ['export', ...(pathArg(e.args) ? [pathArg(e.args)] : [])], CAPTURE_TIMEOUT_MS)
