@@ -1218,12 +1218,8 @@ export const register: Register = (on, options) => {
         <Box flexDirection="column" rowGap="md" height={e.props.scroll.bodyRows}>
           <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap="md" flexShrink={0}>
             <Box flexDirection="row" alignItems="center" columnGap="sm" flexShrink={1}>
-              {'Svg' in el && (
-                // A fixed slot: every mode is 96 by 64, and the header keeps its height before he loads too.
-                <Box width={CLAWD_W} height={CLAWD_H} flexShrink={0}>
-                  {art && <el.Svg source={art.svg} alt={art.alt ?? 'Clawd'} width={CLAWD_W} height={CLAWD_H} />}
-                </Box>
-              )}
+              {/* One size in every mode (Svg sizes are pixels; a Box's would be rows, so no Box around him). */}
+              {'Svg' in el && art && <el.Svg source={art.svg} alt={art.alt ?? 'Clawd'} width={CLAWD_W} height={CLAWD_H} />}
               <Box flexDirection="column" flexShrink={1}>
                 <Text weight="semibold" size="heading">
                   {v?.project || 'Memory'}
