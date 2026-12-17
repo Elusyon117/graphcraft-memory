@@ -92,7 +92,8 @@ def project_view(db, cwd: str) -> dict:
     brief = f"Last time in {name}: " + " · ".join(parts) if parts else ""
     for p in problems:
         del p["at"]
-    return {"project": name, "brief": brief, "problems": problems[:MAX_PROBLEMS]}
+    tag = (store.project_tags().get(next(iter(sorted(seeds)))) or {}).get("tag", "")
+    return {"project": name, "tag": tag, "brief": brief, "problems": problems[:MAX_PROBLEMS]}
 
 
 def state(cwd: str = "") -> dict:
@@ -145,13 +146,7 @@ def _tags_file():
     return store.db_path().parent / "tags.json"
 
 
-def tags() -> dict:
-    """{project id: {"tag", "color"}}: the user's own labels, kept beside the graph (CLAUDE.md rule 2)."""
-    try:
-        raw = json.loads(_tags_file().read_text(encoding="utf-8"))
-        return raw if isinstance(raw, dict) else {}
-    except (OSError, ValueError):
-        return {}
+tags = store.project_tags
 
 
 def set_tag(pid: str, tag: str, color: str) -> dict:

@@ -84,6 +84,16 @@ class PaneTest(unittest.TestCase):
         pane.set_tag(pid, "", "")
         self.assertEqual(pane.projects()["projects"][0]["tag"], "")
 
+    def test_each_memory_names_its_project_tag_and_source(self):
+        pid = pane.projects()["projects"][0]["id"]
+        pane.set_tag(pid, "mods", "#57AB5A")
+        self.assertEqual(pane.state(CWD)["tag"], "mods")
+        facts = {(f["source"], f["target"]): f for f in pane.state(CWD)["learned"]["facts"]}
+        mine = facts[("Campfires", "Avoid AnimBP override")]
+        self.assertEqual((mine["project"], mine["tag"], mine["color"]), ("Campfires", "mods", "#57AB5A"))
+        self.assertTrue(mine["from"].startswith("session "))
+        self.assertEqual(facts[("User", "Short replies")]["project"], "")  # the user's own: no one project
+
     def test_links_follow_the_vocabulary_both_ways(self):
         crash, layer = self.ids("Swap crash", "PROBLEM", "Linked layer", "DECISION")
         values = {x["value"] for x in pane.links(crash, layer)["links"]}

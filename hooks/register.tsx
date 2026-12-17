@@ -69,6 +69,9 @@ const TAG_COLORS = [
   { value: '#39B8B0', label: 'Teal' }, { value: '#D9B23A', label: 'Yellow' }, { value: '#8A8A90', label: 'Gray' },
 ]
 const busy = atom({ plugin: 'graphcraft-memory', key: 'busy' } as const, false, { shape: 'busy-1' })
+// The pane scrolls its own list under a pinned header and tabs: the first row shown, and how many rows the list had.
+const scrollAt = atom({ plugin: 'graphcraft-memory', key: 'scrollAt' } as const, 0, { shape: 'scroll-1' })
+let listRows = 0
 
 // The warm recall process (graph/serve.py): its port and this session's token once it has said its port.
 let warm: { port: number; token: string } | undefined
@@ -544,6 +547,13 @@ async function markDistinct($: Engine, p: DupePair): Promise<void> {
   await update($, dupes, d => (d ? { ...d, pairs: d.pairs.filter(x => dupeKey(x) !== dupeKey(p)) } : d))
 }
 
+/** Clawd and his memory bubble (graph/clawd.py): the clawd-pet mod's frames when installed, else a stand-in. */
+async function loadClawd($: Engine): Promise<void> {
+  const art = await runPy($, 'clawd.py', ['svg'], CAPTURE_TIMEOUT_MS)
+  if (art?.lit && art.idle) await update($, clawd, () => art as unknown as Clawd)
+  else $.ui.log('graphcraft-memory: clawd.py gave no art', { to: 'debug' })
+}
+
 /** Every project with memories (graph/pane.py projects); keeps the opened one and the last drop. */
 async function loadProjects($: Engine): Promise<void> {
   const out = await runPy($, 'pane.py', ['projects'], CAPTURE_TIMEOUT_MS)
@@ -677,6 +687,19 @@ export const register: Register = (on, options) => {
   })
   // No .catch: the engine lets a prompt through when a prompt.submit hook throws, which is what memory should do.
 
+  // The session's first prompt names the session after its project tag ("# Gaming · <prompt>"), so tagged projects
+  // stand out in the sidebar. Only the first: a later prompt never renames what the person or the app chose.
+  const titled = new Set<string>()
+  on('classic.UserPromptSubmit', async ($, e, next) => {
+    const done = await next(e)
+    const sid = String(e.session_id ?? '')
+    if (done.sessionTitle || !sid || titled.has(sid)) return done
+    titled.add(sid)
+    const tag = (await read($, view))?.tag
+    const words = String(e.prompt ?? '').replace(/\s+/g, ' ').trim().slice(0, 48)
+    return tag && words ? { ...done, sessionTitle: `# ${tag} · ${words}` } : done
+  })
+
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'graph-memory', description: 'graphcraft-memory: what is remembered and recent captures' })
     await $.command.register({
@@ -737,9 +760,7 @@ export const register: Register = (on, options) => {
       // memory_remember names the types and predicates in force (core plus feeders'), so it waits for Python.
       const vocab = await runPy($, 'tools.py', ['vocab'], CAPTURE_TIMEOUT_MS)
       if (vocab?.types && vocab.predicates) await registerRemember($, vocab as unknown as Vocab)
-      // Clawd and his memory bubble (graph/clawd.py): the clawd-pet mod's frames when installed, else a stand-in.
-      const art = await runPy($, 'clawd.py', ['svg'], CAPTURE_TIMEOUT_MS)
-      if (art?.lit && art.idle) await update($, clawd, () => art as unknown as Clawd)
+      await loadClawd($).catch(() => undefined)
       // The pane opens by itself until the person closes it; /graph-pane brings it back.
       if ((await $.store.get('paneClosed')) !== true) await $.ui.open({ id: PANE, title: 'Memory', rows: PANE_ROWS })
       // The other PCs' memory first, so this session recalls their work too (graph/sync.py; off until /graph-sync).
@@ -823,6 +844,7 @@ export const register: Register = (on, options) => {
     await refreshView($)
     await loadDupes($)
     await loadProjects($)
+    if (!(await read($, clawd))) await loadClawd($) // a session start that stopped early never drew him
     const opened = await $.ui.open({ id: PANE, title: 'Memory', rows: PANE_ROWS })
     return {
       text: opened.isPlaced
@@ -867,7 +889,7 @@ export const register: Register = (on, options) => {
       const shown = await read($, expanded)
       const toggle = (id: string) => () => void update($, expanded, x => (x === id || x === `tag:${id}` ? null : id))
       // A list row: an arrow and its title, pressed to open it, with a chip and a count beside.
-      const listRow = (id: string, title: string, chip: unknown, aside: string, body: unknown) => {
+      const listRow = (id: string, title: string, chip: unknown, aside: string, body: unknown, sub?: string) => {
         const isOpen = shown === id || shown === `tag:${id}`
         return (
           <Box key={`row:${id}`} flexDirection="column" rowGap="xs" paddingY="xs">
@@ -878,13 +900,11 @@ export const register: Register = (on, options) => {
               </Box>
               {note(aside)}
             </Box>
+            {sub ? <Box paddingLeft="md"><Text size="footnote" dimColor={isOpen} wrap={isOpen ? 'wrap' : 'truncate'}>{sub}</Text></Box> : null}
             {isOpen && <Box flexDirection="column" rowGap="xs" paddingLeft="md">{body}</Box>}
           </Box>
         )
       }
-      // Desktop draws each section as a card; the terminal has few rows, so there sections are plain.
-      const isDesktop = 'Svg' in el
-      const card = isDesktop ? ({ borderStyle: 'round', borderColor: 'subtle', paddingX: 'md', paddingY: 'sm' } as const) : {}
 
       const note = (text: string) => (
         <Text dimColor size="footnote" wrap="wrap">
@@ -893,41 +913,41 @@ export const register: Register = (on, options) => {
       )
       const empty = (text: string) => <Box paddingY="sm">{note(text)}</Box>
 
-      // One memory: its name as the title with its kind beside it, what it is under it, and where it sits.
-      const memory = (key: string, f: PaneFact, actions: unknown) => {
+      // A project's tag in its color, else the project's name; nothing for a memory shared by several projects.
+      const projectChip = (key: string, f: PaneFact) =>
+        f.tag ? <Text key={`tag:${key}`} size="caption" weight="semibold" color={f.color || 'accent'}>{`# ${f.tag}`}</Text>
+        : f.project ? <Text key={`tag:${key}`} size="caption" dimColor>{f.project}</Text> : null
+      const field = (label: string, value?: string) => (value ? note(`${label}: ${value}`) : null)
+
+      // One memory as a list row: its name, kind and project; under it what it is; opened, everything memory knows
+      // of it and its actions (`extra` under those: the Fix box).
+      const memory = (id: string, f: PaneFact, actions: unknown, extra?: unknown) => {
         const sentence = `${f.source} ${f.predicate.replace(/_/g, ' ')} ${f.target}`
-        const meta = [`${f.source} · ${f.predicate.replace(/_/g, ' ')}`, savedAgo(f.at)].filter(Boolean).join(' · ')
-        return (
-          <Box key={key} flexDirection="row" justifyContent="space-between" alignItems="flex-start" columnGap="md" {...card}>
-            <Box flexDirection="column" flexShrink={1} rowGap="xs">
-              <Box flexDirection="row" columnGap="sm" alignItems="center" flexWrap="wrap">
-                <Text weight="semibold" wrap="wrap">{f.target}</Text>
-                {f.target_type ? <Text size="caption" color="accent">{typeLabel(f.target_type)}</Text> : null}
-              </Box>
-              <Text size="footnote" wrap="wrap">{f.target_desc || sentence}</Text>
-              {note(meta)}
-            </Box>
-            <Box flexDirection="row" columnGap="xs" flexShrink={0}>
-              {actions}
-            </Box>
-          </Box>
-        )
+        return listRow(id, f.target,
+          [f.target_type ? <Text key={`kind:${id}`} size="caption" color="accent">{typeLabel(f.target_type)}</Text> : null, projectChip(id, f)],
+          savedAgo(f.at),
+          <Box flexDirection="column" rowGap="xs">
+            {f.target_desc ? <Text size="footnote" wrap="wrap">{sentence}</Text> : null}
+            {field('Project', f.project ? `${f.project}${f.tag ? ` (# ${f.tag})` : ''}` : 'shared, or not tied to one project')}
+            {field('Linked from', `${f.source}${f.source_type ? ` (${typeLabel(f.source_type)})` : ''}${f.source_desc ? `: ${f.source_desc}` : ''}`)}
+            {field('Learned from', f.from)}
+            {field('Saved', f.at ? new Date(f.at * 1000).toLocaleString() : '')}
+            <Box flexDirection="row" columnGap="xs" flexWrap="wrap">{actions}</Box>
+            {extra}
+          </Box>,
+          f.target_desc || sentence)
       }
 
       // Fix and Forget on a memory; under it, while open, the Fix box: the right link, or words for Claude.
       const fixable = (prefix: string, f: PaneFact) => {
         const k = factKey(f)
         const isOpen = fix?.key === `${prefix}:${k}`
-        return (
-          <Box key={`${prefix}:${k}`} flexDirection="column" rowGap="xs">
-            {memory(`${prefix}r:${k}`, f,
-              <Box flexDirection="row" columnGap="xs">
-                <Button key={`fix:${prefix}:${k}`} label={isOpen ? 'Close' : 'Fix'} variant="secondary"
-                  onPress={() => void (isOpen ? update($, fixing, () => null) : openFix($, f, prefix))} />
-                <Button key={`forget:${prefix === 'u' ? '' : `${prefix}:`}${k}`} label="Forget" variant="secondary" onPress={() => void forgetFact($, f)} />
-              </Box>)}
-            {isOpen && (
-              <Box flexDirection="column" rowGap="xs" paddingLeft="md">
+        return memory(`${prefix}:${k}`, f,
+          [<Button key={`fix:${prefix}:${k}`} label={isOpen ? 'Close' : 'Fix'} variant="secondary"
+            onPress={() => void (isOpen ? update($, fixing, () => null) : openFix($, f, prefix))} />,
+          <Button key={`forget:${prefix === 'u' ? '' : `${prefix}:`}${k}`} label="Forget" variant="secondary" onPress={() => void forgetFact($, f)} />],
+          isOpen && (
+              <Box flexDirection="column" rowGap="xs">
                 {fix.links.length > 0 && (
                   <el.Select
                     key={`fix-link:${prefix}`}
@@ -944,9 +964,7 @@ export const register: Register = (on, options) => {
                   onSubmit={value => void (value.trim() ? tellClaude($, f, value) : undefined)}
                 />
               </Box>
-            )}
-          </Box>
-        )
+          ))
       }
       const heading = (title: string, count: string) => (
         <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap="md">
@@ -982,8 +1000,12 @@ export const register: Register = (on, options) => {
         { id: 'duplicates', label: 'Duplicates', count: pairs },
       ]
 
-      const nowTab = (
-        <Box flexDirection="column" rowGap="sm" alignItems="stretch">
+      // Each tab: what stays put under the tabs (head), and the rows that scroll beneath it.
+      type TabBody = { head?: unknown; rows: unknown[] }
+      const only = (x: unknown): TabBody => ({ rows: [x] })
+
+      const nowTab: TabBody = {
+        head: (
           <el.Input
             key="search"
             placeholder="Search memory: names or words"
@@ -991,46 +1013,49 @@ export const register: Register = (on, options) => {
             submitLabel="🔍"
             onSubmit={value => void searchMemory($, value)}
           />
-          {found && (
-            <Box flexDirection="column" rowGap="sm">
-              {heading(`Search: ${found.query}`, found.facts.length === 0 ? 'nothing found' : plural(found.facts.length + found.more, 'memory'))}
-              {found.facts.length === 0 && empty('Nothing in memory matches. Try other words, or a name.')}
-              {found.facts.map(f => fixable('s', f))}
-              {found.more > 0 && note(`+${found.more} more · ask Claude to search memory for the rest`)}
-              <Box flexDirection="row">
-                <Button key="search-clear" label="Clear search" variant="secondary" onPress={() => void searchMemory($, '')} />
+        ),
+        rows: [
+          ...(found ? [
+            <Box key="search-head" flexDirection="row" justifyContent="space-between" alignItems="center" columnGap="md">
+              <Text weight="semibold">{`Search: ${found.query}`}</Text>
+              <Box flexDirection="row" alignItems="center" columnGap="sm">
+                {note(found.facts.length === 0 ? 'nothing found' : plural(found.facts.length + found.more, 'memory'))}
+                <Button key="search-clear" label="Clear" variant="secondary" onPress={() => void searchMemory($, '')} />
               </Box>
-            </Box>
-          )}
-          {heading('Used for your last message', u && u.matched.length > 0 ? `matched ${u.matched.map(m => `"${m}"`).join(', ')}` : '')}
-          {!u && empty('Send a message: the memories recalled for it show here.')}
-          {u && usedFacts.length === 0 && empty('Nothing in memory is linked to the last message.')}
-          {usedFacts.slice(0, SHOW_USED).map(f => fixable('u', f))}
-          {hidden > 0 && note(`+${hidden} more · all in the map`)}
-        </Box>
-      )
+            </Box>,
+            found.facts.length === 0 ? <Box key="search-none">{empty('Nothing in memory matches. Try other words, or a name.')}</Box> : null,
+            ...found.facts.map(f => fixable('s', f)),
+            found.more > 0 ? <Box key="search-more">{note(`+${found.more} more · ask Claude to search memory for the rest`)}</Box> : null,
+          ] : []),
+          <Box key="used-head">{heading('Used for your last message', u && u.matched.length > 0 ? `matched ${u.matched.map(m => `"${m}"`).join(', ')}` : '')}</Box>,
+          !u ? <Box key="used-none">{empty('Send a message: the memories recalled for it show here.')}</Box> : null,
+          u && usedFacts.length === 0 ? <Box key="used-none">{empty('Nothing in memory is linked to the last message.')}</Box> : null,
+          ...usedFacts.slice(0, SHOW_USED).map(f => fixable('u', f)),
+          hidden > 0 ? <Box key="used-more">{note(`+${hidden} more · all in the map`)}</Box> : null,
+        ].filter(Boolean),
+      }
 
-      const reviewTab = !learned ? empty('Nothing new to review yet. What Claude learns from a conversation shows here.') : (
-        <Box flexDirection="column" rowGap="sm">
-          {isRenaming ? (
-            <Box flexDirection="row" columnGap="sm" alignItems="center">
-              <el.Input
-                key="rename"
-                label="Name"
-                value={learned.title}
-                placeholder="What this session was about"
-                submitLabel="rename"
-                autoFocus
-                onSubmit={value =>
-                  void (async () => {
-                    if (value.trim()) $.ui.toast(`memory: ${await renameSession($, learned.sessionId, value.trim())}`)
-                    await update($, renaming, () => false)
-                  })()
-                }
-              />
-              <Button key="rename-cancel" label="Cancel" variant="secondary" onPress={() => void update($, renaming, () => false)} />
-            </Box>
-          ) : (
+      const reviewTab: TabBody = !learned ? only(empty('Nothing new to review yet. What Claude learns from a conversation shows here.')) : {
+        head: isRenaming ? (
+          <Box flexDirection="row" columnGap="sm" alignItems="center">
+            <el.Input
+              key="rename"
+              label="Name"
+              value={learned.title}
+              placeholder="What this session was about"
+              submitLabel="rename"
+              autoFocus
+              onSubmit={value =>
+                void (async () => {
+                  if (value.trim()) $.ui.toast(`memory: ${await renameSession($, learned.sessionId, value.trim())}`)
+                  await update($, renaming, () => false)
+                })()
+              }
+            />
+            <Button key="rename-cancel" label="Cancel" variant="secondary" onPress={() => void update($, renaming, () => false)} />
+          </Box>
+        ) : (
+          <Box flexDirection="column" rowGap="xs">
             <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap="md">
               <Box flexDirection="column" flexShrink={1}>
                 <Text wrap="wrap" weight="semibold" dimColor={learned.titleIsAuto || !learned.title}>
@@ -1040,57 +1065,54 @@ export const register: Register = (on, options) => {
               </Box>
               <Button key="rename-start" label="Rename" variant="secondary" onPress={() => void update($, renaming, () => true)} />
             </Box>
-          )}
-          {learned.facts.length === 0 && empty('All reviewed.')}
-          {learned.facts.slice(0, SHOW_LEARNED).map(f =>
-            memory(`l:${factKey(f)}`, f,
-              <Box flexDirection="row" columnGap="xs">
-                <Button key={`keep:${factKey(f)}`} label="Reviewed" variant="secondary" onPress={() => void keep($, learned.sessionId, [factKey(f)])} />
-                <Button key={`drop:${factKey(f)}`} label="Drop" variant="secondary" onPress={() => void forgetFact($, f)} />
-              </Box>),
-          )}
-          {learned.facts.length > SHOW_LEARNED && note(`+${learned.facts.length - SHOW_LEARNED} more to review`)}
-          {learned.facts.length > 0 && (
-            <Box flexDirection="row" columnGap="sm">
-              <Button key="keep-all" label="All reviewed" variant="primary" onPress={() => void keep($, learned.sessionId, learned.facts.map(factKey))} />
-              <Button
-                label="Undo session"
-                variant="secondary"
-                onPress={() =>
-                  void (async () => {
-                    const out = await runPy($, 'capture.py', ['undo', learned.sessionId], CAPTURE_TIMEOUT_MS)
-                    $.ui.toast(`memory: removed ${plural(Number(out?.relations ?? 0), 'memory')} from that session`)
-                    await refreshView($)
-                  })()
-                }
-              />
-            </Box>
-          )}
-        </Box>
-      )
+            {learned.facts.length > 0 && (
+              <Box flexDirection="row" columnGap="sm">
+                <Button key="keep-all" label="All reviewed" variant="primary" onPress={() => void keep($, learned.sessionId, learned.facts.map(factKey))} />
+                <Button
+                  label="Undo session"
+                  variant="secondary"
+                  onPress={() =>
+                    void (async () => {
+                      const out = await runPy($, 'capture.py', ['undo', learned.sessionId], CAPTURE_TIMEOUT_MS)
+                      $.ui.toast(`memory: removed ${plural(Number(out?.relations ?? 0), 'memory')} from that session`)
+                      await refreshView($)
+                    })()
+                  }
+                />
+              </Box>
+            )}
+          </Box>
+        ),
+        rows: [
+          learned.facts.length === 0 ? <Box key="all-reviewed">{empty('All reviewed.')}</Box> : null,
+          ...learned.facts.slice(0, SHOW_LEARNED).map(f =>
+            memory(`l:${factKey(f)}`, f, [
+              <Button key={`keep:${factKey(f)}`} label="Reviewed" variant="secondary" onPress={() => void keep($, learned.sessionId, [factKey(f)])} />,
+              <Button key={`drop:${factKey(f)}`} label="Drop" variant="secondary" onPress={() => void forgetFact($, f)} />,
+            ])),
+          learned.facts.length > SHOW_LEARNED ? <Box key="review-more">{note(`+${learned.facts.length - SHOW_LEARNED} more to review`)}</Box> : null,
+        ].filter(Boolean),
+      }
 
-      const problemsTab = !v || v.problems.length === 0 ? empty(v?.project ? `No problems recorded for ${v.project}.` : 'Open a project folder to see its problems.') : (
-        <Box flexDirection="column">
-          {note(open > 0 ? `${plural(open, 'open problem')} in ${v.project} · open one to start a fix` : `Every problem in ${v.project} is fixed`)}
-          {v.problems.map(p =>
-            listRow(`pb:${p.name}`, p.name,
-              <Text size="caption" color={p.fixed ? 'success' : 'warning'}>{p.fixed ? 'Fixed' : 'Open'}</Text>, '',
-              <Box flexDirection="column" rowGap="xs">
-                {p.description ? <Text size="footnote" wrap="wrap">{p.description}</Text> : null}
-                {p.fixed && p.fixedBy ? note(`Fixed by ${p.fixedBy}`) : null}
-                {!p.fixed && (
-                  <Box flexDirection="row">
-                    <Button key={`fixit:${p.name}`} label="Start a fix" variant="secondary" onPress={() => void startFix($, p, v.project)} />
-                  </Box>
-                )}
-              </Box>),
-          )}
-        </Box>
-      )
+      const problemsTab: TabBody = !v || v.problems.length === 0 ? only(empty(v?.project ? `No problems recorded for ${v.project}.` : 'Open a project folder to see its problems.')) : {
+        head: note(open > 0 ? `${plural(open, 'open problem')} in ${v.project} · open one to start a fix` : `Every problem in ${v.project} is fixed`),
+        rows: v.problems.map(p =>
+          listRow(`pb:${p.name}`, p.name,
+            <Text size="caption" color={p.fixed ? 'success' : 'warning'}>{p.fixed ? 'Fixed' : 'Open'}</Text>, '',
+            <Box flexDirection="column" rowGap="xs">
+              {p.description ? <Text size="footnote" wrap="wrap">{p.description}</Text> : null}
+              {p.fixed && p.fixedBy ? note(`Fixed by ${p.fixedBy}`) : null}
+              {!p.fixed && (
+                <Box flexDirection="row">
+                  <Button key={`fixit:${p.name}`} label="Start a fix" variant="secondary" onPress={() => void startFix($, p, v.project)} />
+                </Box>
+              )}
+            </Box>)),
+      }
 
       const opened = proj?.open
-      const projectsTab = !proj ? empty('Reading your projects…') : opened ? (
-        <Box flexDirection="column" rowGap="sm">
+      const projectsTab: TabBody = !proj ? only(empty('Reading your projects…')) : opened ? {
+        head: (
           <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap="md">
             <Box flexDirection="column" flexShrink={1}>
               <Text weight="semibold" wrap="wrap">{opened.name}</Text>
@@ -1098,61 +1120,66 @@ export const register: Register = (on, options) => {
             </Box>
             <Button key="project-back" label="All projects" variant="secondary" onPress={() => void openProject($, null)} />
           </Box>
-          {opened.facts.length === 0 && empty('No memories left in this project.')}
-          {opened.facts.slice(0, SHOW_PROJECT).map(f =>
-            memory(`pf:${factKey(f)}`, f, <Button key={`pdrop:${factKey(f)}`} label="Drop" variant="secondary" onPress={() => void forgetFact($, f)} />),
-          )}
-          {opened.total > SHOW_PROJECT && note(`+${opened.total - SHOW_PROJECT} more · all in the map`)}
-        </Box>
-      ) : (
-        <Box flexDirection="column" rowGap="sm">
-          {proj.dropped && (
-            <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap="md">
-              <Text wrap="wrap" color="success" size="footnote">{`Dropped ${proj.dropped.name} (${plural(proj.dropped.retired, 'memory')}).`}</Text>
-              <Button key="drop-undo" label="Undo" variant="secondary" onPress={() => void undoDrop($)} />
-            </Box>
-          )}
-          {note('Every project memory knows. Open one to see what it is, tag it, or drop it.')}
-          {proj.list.length === 0 && empty('No projects in memory yet.')}
-          {proj.list.map(pr =>
-            listRow(`pr:${pr.id}`, pr.name,
-              pr.tag ? <Text size="caption" weight="semibold" color={pr.color || 'accent'}>{`# ${pr.tag}`}</Text> : null,
-              `${plural(pr.facts, 'memory')} · ${savedAgo(pr.at)}`,
-              <Box flexDirection="column" rowGap="xs">
-                {pr.description ? <Text size="footnote" wrap="wrap">{pr.description}</Text> : null}
-                {shown === `tag:pr:${pr.id}` && (
-                  <Box flexDirection="column" rowGap="xs">
-                    <el.Input key="tag-input" label="Tag" value={pr.tag ?? ''} placeholder="Tag, e.g. gaming" submitLabel="save"
-                      autoFocus onSubmit={value => void setTag($, pr, value, pr.color || TAG_COLORS[0]!.value)} />
-                    <el.Select key="tag-color" label="Color" value={pr.color || TAG_COLORS[0]!.value} options={TAG_COLORS}
-                      onSelect={value => void setTag($, pr, pr.tag || 'tag', value)} />
-                  </Box>
-                )}
-                <Box flexDirection="row" columnGap="xs" flexWrap="wrap">
-                  <Button key={`popen:${pr.id}`} label="Memories" variant="secondary" onPress={() => void openProject($, pr)} />
-                  <Button key={`ptag:${pr.id}`} label={shown === `tag:pr:${pr.id}` ? 'Done' : pr.tag ? 'Edit tag' : 'Add tag'} variant="secondary"
-                    onPress={() => void update($, expanded, x => (x === `tag:pr:${pr.id}` ? `pr:${pr.id}` : `tag:pr:${pr.id}`))} />
-                  {pr.tag && <Button key={`puntag:${pr.id}`} label="Remove tag" variant="secondary" onPress={() => void setTag($, pr, '', '')} />}
-                  <Button key={`pdrop:${pr.id}`} label={proj.confirm === pr.id ? 'Confirm drop' : 'Drop'} variant="secondary"
-                    onPress={() => void dropProject($, pr)} />
+        ),
+        rows: [
+          opened.facts.length === 0 ? <Box key="project-none">{empty('No memories left in this project.')}</Box> : null,
+          ...opened.facts.slice(0, SHOW_PROJECT).map(f =>
+            memory(`pf:${factKey(f)}`, f, [<Button key={`pdrop:${factKey(f)}`} label="Drop" variant="secondary" onPress={() => void forgetFact($, f)} />])),
+          opened.total > SHOW_PROJECT ? <Box key="project-more">{note(`+${opened.total - SHOW_PROJECT} more · all in the map`)}</Box> : null,
+        ].filter(Boolean),
+      } : {
+        head: (
+          <Box flexDirection="column" rowGap="xs">
+            {proj.dropped && (
+              <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap="md">
+                <Text wrap="wrap" color="success" size="footnote">{`Dropped ${proj.dropped.name} (${plural(proj.dropped.retired, 'memory')}).`}</Text>
+                <Button key="drop-undo" label="Undo" variant="secondary" onPress={() => void undoDrop($)} />
+              </Box>
+            )}
+            {note('Every project memory knows. Open one to see what it is, tag it, or drop it.')}
+          </Box>
+        ),
+        rows: proj.list.length === 0 ? [<Box key="projects-none">{empty('No projects in memory yet.')}</Box>] : proj.list.map(pr =>
+          listRow(`pr:${pr.id}`, pr.name,
+            pr.tag ? <Text size="caption" weight="semibold" color={pr.color || 'accent'}>{`# ${pr.tag}`}</Text> : null,
+            `${plural(pr.facts, 'memory')} · ${savedAgo(pr.at)}`,
+            <Box flexDirection="column" rowGap="xs">
+              {pr.description ? <Text size="footnote" wrap="wrap">{pr.description}</Text> : null}
+              {shown === `tag:pr:${pr.id}` && (
+                <Box flexDirection="column" rowGap="xs">
+                  <el.Input key="tag-input" label="Tag" value={pr.tag ?? ''} placeholder="Tag, e.g. gaming" submitLabel="save"
+                    autoFocus onSubmit={value => void setTag($, pr, value, pr.color || TAG_COLORS[0]!.value)} />
+                  <el.Select key="tag-color" label="Color" value={pr.color || TAG_COLORS[0]!.value} options={TAG_COLORS}
+                    onSelect={value => void setTag($, pr, pr.tag || 'tag', value)} />
                 </Box>
-              </Box>),
-          )}
-        </Box>
-      )
+              )}
+              <Box flexDirection="row" columnGap="xs" flexWrap="wrap">
+                <Button key={`popen:${pr.id}`} label="Memories" variant="secondary" onPress={() => void openProject($, pr)} />
+                <Button key={`ptag:${pr.id}`} label={shown === `tag:pr:${pr.id}` ? 'Done' : pr.tag ? 'Edit tag' : 'Add tag'} variant="secondary"
+                  onPress={() => void update($, expanded, x => (x === `tag:pr:${pr.id}` ? `pr:${pr.id}` : `tag:pr:${pr.id}`))} />
+                {pr.tag && <Button key={`puntag:${pr.id}`} label="Remove tag" variant="secondary" onPress={() => void setTag($, pr, '', '')} />}
+                <Button key={`pdrop:${pr.id}`} label={proj.confirm === pr.id ? 'Confirm drop' : 'Drop'} variant="secondary"
+                  onPress={() => void dropProject($, pr)} />
+              </Box>
+            </Box>)),
+      }
 
-      const duplicatesTab = !dup || (pairs === 0 && !dup.last) ? empty('No likely duplicates.') : (
-        <Box flexDirection="column" rowGap="sm">
-          {dup.last && (
-            <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap="md">
-              <Text wrap="wrap" color="success" size="footnote">{dup.last.text}</Text>
-              <Button key="merge-undo" label="Undo" variant="secondary"
-                onPress={() => void undoMerge($, String(dup.last!.merge)).then(t => $.ui.toast(`memory: ${t}`))} />
-            </Box>
-          )}
-          {pairs > 0 && note('One thing saved under two names? Merge keeps every memory and its source.')}
-          {dup.pairs.slice(0, SHOW_DUPES).map(p => (
-            <Box key={`d:${dupeKey(p)}`} flexDirection="row" justifyContent="space-between" alignItems="flex-start" columnGap="md" {...card}>
+      const duplicatesTab: TabBody = !dup || (pairs === 0 && !dup.last) ? only(empty('No likely duplicates.')) : {
+        head: (
+          <Box flexDirection="column" rowGap="xs">
+            {dup.last && (
+              <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap="md">
+                <Text wrap="wrap" color="success" size="footnote">{dup.last.text}</Text>
+                <Button key="merge-undo" label="Undo" variant="secondary"
+                  onPress={() => void undoMerge($, String(dup.last!.merge)).then(t => $.ui.toast(`memory: ${t}`))} />
+              </Box>
+            )}
+            {pairs > 0 && note('One thing saved under two names? Merge keeps every memory and its source.')}
+          </Box>
+        ),
+        rows: [
+          ...dup.pairs.slice(0, SHOW_DUPES).map(p => (
+            <Box key={`d:${dupeKey(p)}`} flexDirection="row" justifyContent="space-between" alignItems="flex-start" columnGap="md" paddingY="xs">
               <Box flexDirection="column" flexShrink={1} rowGap="xs">
                 <Text weight="semibold" wrap="wrap">{p.into.name}</Text>
                 <Text size="footnote" wrap="wrap">{`Also saved as "${p.from.name}"`}</Text>
@@ -1164,10 +1191,10 @@ export const register: Register = (on, options) => {
                 <Button key={`distinct:${dupeKey(p)}`} label="Not the same" variant="secondary" onPress={() => void markDistinct($, p)} />
               </Box>
             </Box>
-          ))}
-          {pairs > SHOW_DUPES && note(`+${pairs - SHOW_DUPES} more · /graph-merge lists them all`)}
-        </Box>
-      )
+          )),
+          pairs > SHOW_DUPES ? <Box key="dupes-more">{note(`+${pairs - SHOW_DUPES} more · /graph-merge lists them all`)}</Box> : null,
+        ].filter(Boolean),
+      }
 
       const subtitle = [
         u ? `${plural(usedFacts.length, 'memory')} recalled` : 'waiting for a message',
@@ -1175,36 +1202,46 @@ export const register: Register = (on, options) => {
         open > 0 ? plural(open, 'open problem') : '',
       ].filter(Boolean).join(' · ')
 
+      const body = current === 'review' ? reviewTab
+        : current === 'problems' ? problemsTab
+        : current === 'projects' ? projectsTab
+        : current === 'duplicates' ? duplicatesTab
+        : nowTab
+      listRows = body.rows.length
+      const at = Math.min(await read($, scrollAt), Math.max(0, listRows - 1))
+
+      // As tall as the pane's room on every tab, so the tabs never jump; the list scrolls inside (ui.scroll below).
       return (
-        <Box flexDirection="column" rowGap="md">
-          <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap="md">
-            <Box flexDirection="column" flexShrink={1}>
-              <Text weight="semibold" size="heading">
-                {v?.project || 'Memory'}
-              </Text>
-              {note(subtitle)}
-            </Box>
-            <Box flexDirection="row" alignItems="center" columnGap="sm" flexShrink={0}>
+        <Box flexDirection="column" rowGap="md" height={e.props.scroll.bodyRows}>
+          <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap="md" flexShrink={0}>
+            <Box flexDirection="row" alignItems="center" columnGap="sm" flexShrink={1}>
               {'Svg' in el && art && <el.Svg source={art.svg} alt={art.alt ?? 'Clawd'} width={art.width} height={art.height} />}
-              <Button label="Open map" variant="secondary" onPress={() => void runPy($, 'view.py', ['build', '--open'], CAPTURE_TIMEOUT_MS)} />
+              <Box flexDirection="column" flexShrink={1}>
+                <Text weight="semibold" size="heading">
+                  {v?.project || 'Memory'}
+                </Text>
+                {note(subtitle)}
+              </Box>
             </Box>
+            <Button label="Open map" variant="secondary" onPress={() => void runPy($, 'view.py', ['build', '--open'], CAPTURE_TIMEOUT_MS)} />
           </Box>
-          <Box flexDirection="row" columnGap="xs" flexWrap="wrap">
+          <Box flexDirection="row" columnGap="xs" flexWrap="wrap" flexShrink={0}>
             {tabs.map((t, i) => (
               <Button key={`tab:${t.id}`} hotkey={String(i + 1)} label={t.count > 0 ? `${t.label} ${t.count}` : t.label}
                 variant={current === t.id ? 'primary' : 'secondary'}
                 onPress={() => void (async () => {
                   await update($, tab, () => t.id)
+                  await update($, scrollAt, () => 0)
                   if (t.id === 'projects') await loadProjects($)
                   if (t.id === 'duplicates') await loadDupes($)
                 })()} />
             ))}
           </Box>
-          {current === 'review' ? reviewTab
-            : current === 'problems' ? problemsTab
-            : current === 'projects' ? projectsTab
-            : current === 'duplicates' ? duplicatesTab
-            : nowTab}
+          {body.head ? <Box flexDirection="column" flexShrink={0}>{body.head}</Box> : null}
+          <Box flexDirection="column" flexGrow={1} flexShrink={1} minHeight={0} overflow="hidden">
+            {at > 0 && note(`↑ ${plural(at, 'row')} above · scroll up`)}
+            {body.rows.slice(at)}
+          </Box>
         </Box>
       )
     } catch (err) {
@@ -1212,6 +1249,13 @@ export const register: Register = (on, options) => {
       $.ui.log(`graphcraft-memory: pane failed to draw: ${String(err).slice(0, 300)}`, { to: 'debug' })
       return <Text color="error">Memory pane could not draw: {String(err).slice(0, 200)}</Text>
     }
+  })
+
+  // The pane moves its own list a row at a time and keeps the header and tabs in place: the window never moves.
+  on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    const step = Math.sign(e.by) * Math.max(1, Math.round(Math.abs(e.by) / 2))
+    await update($, scrollAt, n => Math.max(0, Math.min(Math.max(0, listRows - 1), n + step)))
+    return {}
   })
 
   on('command.run', { command: 'graph-memory' }, async $ => ({ text: await memoryReport($) }))

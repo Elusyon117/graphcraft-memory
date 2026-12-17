@@ -121,8 +121,11 @@ work too: arrows, `+`/`-`, `0` to fit, `/` to find, `?` for the list. A link can
 
 ## The Memory pane
 
-The pane opens beside the chat (`/graph-pane` brings it back after you close it). Each memory shows its name as the
-title, what it is under it, and where it sits (`Glovebox · decided · saved 4d ago`). Five tabs, keys 1 to 5:
+The pane opens beside the chat (`/graph-pane` brings it back after you close it). Memories are a plain list: each row
+shows its name, its kind, its project's tag and what it is; open it to see the whole fact, its project, what it is
+linked from, the session or file it was learned from, and when. The header and tabs stay put while the list scrolls,
+and the pane keeps one height on every tab. If a project has a tag, a session's first message names the session after
+it (`# Gaming · fix the courier nest`). Five tabs, keys 1 to 5:
 
 - **Now:** a search box over everything remembered, and the memories Claude was just given. **Forget** retires one;
   **Fix** lets you pick the right link or tell Claude what is true.
@@ -135,7 +138,7 @@ title, what it is under it, and where it sits (`Glovebox · decided · saved 4d 
   whole project (pressed twice; **Undo** brings it back).
 - **Duplicates:** one thing saved under two names. **Merge** or **Not the same**.
 
-Clawd sits in the corner and changes with what you are doing: asleep in a nightcap before your first message, chilling
+Clawd sits left of the title and changes with what you are doing: asleep in a nightcap before your first message, chilling
 with headphones and coffee, thinking with a memory bubble when recall finds something, a detective while you search,
 reading on Review, lifting weights on Problems, an explorer on Projects, a chef on Duplicates, and launching a rocket
 while memory is being saved. With the clawd-pet mod installed he is that mod's Clawd, read from your install and never

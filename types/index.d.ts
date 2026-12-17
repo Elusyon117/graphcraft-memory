@@ -5,6 +5,8 @@ export type PaneFact = {
   source: string; predicate: string; target: string; source_id: string; target_id: string
   /** store.enrich: both ends' type and description, and when it was saved (epoch seconds). */
   source_type?: string; source_desc?: string; target_type?: string; target_desc?: string; at?: number
+  /** The one project it belongs to (empty when shared), that project's tag and color, and where it was learned. */
+  project?: string; tag?: string; color?: string; from?: string
 }
 
 /** What recall handed Claude for the latest prompt. */
@@ -13,6 +15,8 @@ export type Used = { matched: string[]; more: number; facts: PaneFact[] }
 /** graph/pane.py state, minus the facts kept in this session's Keep. */
 export type PaneView = {
   project: string
+  /** This folder's project tag, if the person gave it one. */
+  tag?: string
   brief: string
   learned: { sessionId: string; at: number; total: number; facts: PaneFact[]; title: string; titleIsAuto: boolean } | null
   problems: { name: string; description?: string; fixed: boolean; fixedBy: string }[]
@@ -60,6 +64,7 @@ declare module 'claude-code' {
       projects: Shaped<Projects | null>
       busy: Shaped<boolean>
       expanded: Shaped<string | null>
+      scrollAt: Shaped<number>
     }
   }
 }

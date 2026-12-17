@@ -3,10 +3,14 @@ import { expect, test } from 'claude-code/testing'
 // The Memory pane and the brief band, drawn from what Python answers. Python is not run: `process.run` is answered
 // here by the script name, the way graph/*.py would print it.
 
-const FACT = { source: 'Campfires', predicate: 'decided', target: 'Linked anim layer', source_id: 'a', target_id: 'b' }
+const FACT = {
+  source: 'Campfires', predicate: 'decided', target: 'Linked anim layer', source_id: 'a', target_id: 'b',
+  project: 'Campfires', tag: 'Mods', color: '#57AB5A', from: 'session Fix the sit-animation crash',
+}
 const LEARNED = { source: 'User', predicate: 'prefers', target: 'Short replies', source_id: 'u', target_id: 'p' }
 const STATE = {
   project: 'Campfires',
+  tag: 'Mods',
   brief: 'Last time in Campfires: latest decision: Linked anim layer · 1 open problem',
   learned: { sessionId: 's-1', at: 1, total: 1, facts: [LEARNED], title: 'Fix the sit-animation crash', titleIsAuto: false },
   problems: [{ name: 'Bedroll overrides AnimBP_Player', fixed: false, fixedBy: '' }],
@@ -124,7 +128,13 @@ test('the pane shows used facts, learned facts and problems, on terminal and des
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     expect((await ui.find({ type: 'Text', text: /matched "Campfires"/ }))?.text).toBeTruthy()
-    expect((await ui.find({ type: 'Text', text: /^Linked anim layer$/ }))?.text).toBeTruthy() // the title
+    expect((await ui.find({ key: 'open:u:a|decided|b' }))?.props.label).toBe('▸ Linked anim layer') // the title
+    expect((await ui.find({ type: 'Text', text: /^# Mods$/ }))?.text).toBeTruthy() // its project's tag
+    expect(await ui.find({ type: 'Text', text: /Learned from/ })).toBeFalsy() // closed rows show name and subtitle
+    await ui.press({ key: 'open:u:a|decided|b' })
+    expect((await ui.find({ type: 'Text', text: /Learned from: session Fix the sit-animation crash/ }))?.text).toBeTruthy()
+    expect((await ui.find({ type: 'Text', text: /Project: Campfires \(# Mods\)/ }))?.text).toBeTruthy()
+    await ui.press({ key: 'open:u:a|decided|b' })
     expect((await ui.find({ type: 'Text', text: /Campfires decided Linked anim layer/ }))?.text).toBeTruthy() // the subtitle
     await ui.press({ key: 'tab:review' })
     expect((await ui.find({ type: 'Text', text: /User prefers Short replies/ }))?.text).toBeTruthy()
@@ -146,6 +156,7 @@ test('Forget retires the fact by ids and drops it from the list', { options: { c
   await $.prompt.submit({ text: 'why did Campfires crash?' })
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'open:u:a|decided|b' })
   await ui.press({ key: 'forget:a|decided|b' })
   expect(calls.some(c => c.join(' ').includes('pane.py forget a decided b'))).toBe(true)
   expect(await ui.find({ type: 'Text', text: /Linked anim layer/ })).toBeFalsy()
@@ -160,6 +171,7 @@ test('Keep hides a learned fact without touching the graph', { options: { captur
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await ui.press({ key: 'tab:review' })
+  await ui.press({ key: 'open:l:u|prefers|p' })
   await ui.press({ key: 'keep:u|prefers|p' })
   expect(await ui.find({ type: 'Text', text: /Short replies/ })).toBeFalsy()
   expect((await ui.find({ type: 'Text', text: /All reviewed/ }))?.text).toBeTruthy()
@@ -260,6 +272,7 @@ test('Fix offers the allowed links and saves the one picked', { options: { captu
   await $.session.start({ cwd: 'C:/mods/Campfires', surface: 'desktop', isInteractive: true })
   await $.prompt.submit({ text: 'why did Campfires crash?' })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'open:u:a|decided|b' })
   await ui.press({ key: 'fix:u:a|decided|b' })
   expect(calls.some(c => c.join(' ').includes('pane.py links a b'))).toBe(true)
   await ui.select({ key: 'fix-link:u', value: 'avoids' } as never)
@@ -276,6 +289,7 @@ test('Fix can hand a correction to Claude as a message', { options: { capture: f
   await $.session.start({ cwd: 'C:/mods/Campfires', surface: 'desktop', isInteractive: true })
   await $.prompt.submit({ text: 'why did Campfires crash?' })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'open:u:a|decided|b' })
   await ui.press({ key: 'fix:u:a|decided|b' })
   await ui.input({ key: 'fix-tell:u', text: 'We dropped the linked layer in build 5.' })
   const sent = calls.filter(c => c[0] === 'prompt').map(c => c[1]).pop() ?? ''
@@ -292,6 +306,7 @@ test('Fix on a fact that is both recalled and searched draws one box, and the pa
   for (const where of ['s', 'u'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
     await ui.input({ key: 'search', text: 'anim layer' }) // FACT is now in both lists
+    await ui.press({ key: `open:${where}:a|decided|b` })
     await ui.press({ key: `fix:${where}:a|decided|b` })
     expect(await ui.find({ key: `fix-link:${where}` })).toBeTruthy()
     expect(await ui.find({ key: `fix-link:${where === 's' ? 'u' : 's'}` })).toBeFalsy()
@@ -557,4 +572,32 @@ test('a problem opens to what it is, and Start a fix puts a prompt in the messag
   expect(calls.some(c => c[0] === 'prompt')).toBe(false) // put in the box, not sent
   await ui.press({ key: 'tab:now' })
   await ui.unmount()
+})
+
+test('the list scrolls under a header and tabs that stay put, the same height on every tab', { options: { capture: false } }, async ($, on) => {
+  engine(on, [])
+  await $.session.start({ cwd: 'C:/mods/Campfires', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit({ text: 'why did Campfires crash?' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const scroll = (by: number) => $.ui.scroll({ component: 'Pane', requestId: 'memory', offset: 0, by, bodyRows: 40, contentRows: 40, origin: { kind: 'person' } } as never)
+  await scroll(1)
+  expect((await ui.find({ type: 'Text', text: /1 row above/ }))?.text).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /Used for your last message/ })).toBeFalsy() // scrolled past
+  expect(await ui.find({ key: 'tab:now' })).toBeTruthy() // the tabs stay
+  await scroll(5)
+  expect((await ui.find({ type: 'Text', text: /1 row above/ }))?.text).toBeTruthy() // stops at the last row
+  await scroll(-3)
+  expect((await ui.find({ type: 'Text', text: /Used for your last message/ }))?.text).toBeTruthy()
+  await ui.unmount()
+})
+
+test("the session's first prompt is titled after its project's tag, and only the first", { options: { capture: false } }, async ($, on) => {
+  engine(on, [])
+  on('classic.UserPromptSubmit', () => ({ value: {} }))
+  await $.session.start({ cwd: 'C:/mods/Campfires', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit({ text: 'hello' }) // lets session start read the project (and its tag) first
+  const first = await $.classic.UserPromptSubmit({ prompt: 'fix   the sit crash', session_id: 's-9' } as never)
+  expect(first.sessionTitle).toBe('# Mods · fix the sit crash')
+  const second = await $.classic.UserPromptSubmit({ prompt: 'and the bedroll', session_id: 's-9' } as never)
+  expect(second.sessionTitle).toBeUndefined()
 })

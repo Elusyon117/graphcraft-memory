@@ -436,14 +436,62 @@ def enrich(db: sqlite3.Connection, facts: list) -> list:
     marks = ",".join("?" * len(ids))
     node = {i: (t, d) for i, t, d in db.execute(
         f"SELECT id, type, description FROM entities WHERE id IN ({marks})", ids)}  # noqa: S608
+    labels, owners, origins = project_tags(), {}, {}
     for f in facts:
         f["source_type"], f["source_desc"] = node.get(f["source_id"], ("", ""))
         f["target_type"], f["target_desc"] = node.get(f["target_id"], ("", ""))
+        row = db.execute("SELECT MAX(created), origin_id FROM relations WHERE source_id=? AND predicate=? AND target_id=?",
+                         (f["source_id"], f["predicate"], f["target_id"])).fetchone()
         if "at" not in f:
-            row = db.execute("SELECT MAX(created) FROM relations WHERE source_id=? AND predicate=? AND target_id=?",
-                             (f["source_id"], f["predicate"], f["target_id"])).fetchone()
             f["at"] = round(row[0] or 0)
+        pid = _owner(db, f["source_id"], owners) or _owner(db, f["target_id"], owners)
+        f["project"], f["tag"], f["color"] = "", "", ""
+        if pid:
+            label = labels.get(pid) or {}
+            name = db.execute("SELECT name FROM entities WHERE id=?", (pid,)).fetchone()
+            f["project"], f["tag"], f["color"] = name[0] if name else "", label.get("tag", ""), label.get("color", "")
+        if row[1] is not None and row[1] not in origins:
+            origins[row[1]] = _origin_text(db, row[1])
+        f["from"] = origins.get(row[1], "")
     return facts
+
+
+def _owner(db: sqlite3.Connection, eid: str, memo: dict) -> str:
+    """The one project a node belongs to: itself if a PROJECT, else the only PROJECT or PERSON it links to, when
+    that is a project (pane.py's project rule: a tool two projects use belongs to neither alone)."""
+    if eid not in memo:
+        own = db.execute("SELECT type FROM entities WHERE id=?", (eid,)).fetchone()
+        if own and own[0] == "PROJECT":
+            memo[eid] = eid
+        else:
+            near = db.execute(
+                "SELECT DISTINCT e.id, e.type FROM relations r JOIN entities e ON e.id = CASE WHEN r.source_id=?"
+                " THEN r.target_id ELSE r.source_id END WHERE r.retired IS NULL AND (r.source_id=? OR r.target_id=?)"
+                " AND e.type IN ('PROJECT', 'PERSON') LIMIT 2", (eid, eid, eid)).fetchall()
+            memo[eid] = near[0][0] if len(near) == 1 and near[0][1] == "PROJECT" else ""
+    return memo[eid]
+
+
+def _origin_text(db: sqlite3.Connection, origin_id: int) -> str:
+    """Where a fact was learned, for a person: a session's name, a file's name, or the feeder."""
+    row = db.execute("SELECT kind, ref FROM origins WHERE id=?", (origin_id,)).fetchone()
+    if not row:
+        return ""
+    kind, ref = row
+    if kind == "session":
+        title, _ = title_of(db, origin_id)
+        return f"session {title}" if title else f"session {ref[:8]}"
+    name = ref.replace("\\", "/").rsplit("/", 1)[-1]
+    return f"file {name}" if kind == "file" else name
+
+
+def project_tags() -> dict:
+    """{project id: {"tag", "color"}}: the user's own labels, kept beside the graph (CLAUDE.md rule 2)."""
+    try:
+        raw = json.loads((db_path().parent / "tags.json").read_text(encoding="utf-8"))
+        return raw if isinstance(raw, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def forget_origin(db: sqlite3.Connection, origin_id: int) -> dict:
