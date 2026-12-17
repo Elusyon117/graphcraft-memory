@@ -55,6 +55,10 @@ function engine(on: Parameters<Parameters<typeof test>[1]>[1], calls: string[][]
   })
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('prompt.fill', (_, e) => {
+    calls.push(['fill', e.text])
+    return { isFilled: true, text: e.text, cursor: e.text.length }
+  })
   on('prompt.submit', (_, e) => {
     calls.push(['prompt', e.text])
     return e
@@ -100,6 +104,7 @@ function engine(on: Parameters<Parameters<typeof test>[1]>[1], calls: string[][]
       : argv.includes('pane.py project') ? { facts: [FACT], total: 1 }
       : argv.includes('pane.py drop-project') ? { retired: 4, at: '1797000000.123' }
       : argv.includes('pane.py restore') ? { restored: 4 }
+      : argv.includes('pane.py tag') ? { tag: { tag: 'gaming', color: '#57AB5A' } }
       : argv.includes('pane.py state') ? STATE : argv.includes('pane.py forget') ? { retired: 1 } : { files: [] }
     return {
       value: {
@@ -124,7 +129,7 @@ test('the pane shows used facts, learned facts and problems, on terminal and des
     await ui.press({ key: 'tab:review' })
     expect((await ui.find({ type: 'Text', text: /User prefers Short replies/ }))?.text).toBeTruthy()
     await ui.press({ key: 'tab:problems' })
-    expect((await ui.find({ type: 'Text', text: /Bedroll overrides/ }))?.text).toBeTruthy()
+    expect(await ui.find({ key: 'open:pb:Bedroll overrides AnimBP_Player' })).toBeTruthy()
     expect((await ui.find({ type: 'Text', text: /^Open$/ }))?.text).toBeTruthy()
     await ui.press({ key: 'tab:now' })
     const clawd = await ui.find({ type: 'Svg' } as never)
@@ -515,11 +520,16 @@ test('Projects lists every project; Open shows its memories; Drop asks first, an
   expect((await ui.find({ type: 'Svg' } as never))?.props.alt).toBe('sleeping') // no message yet
   await ui.press({ key: 'tab:projects' })
   expect((await ui.find({ type: 'Svg' } as never))?.props.alt).toBe('explorer')
+  expect(await ui.find({ type: 'Text', text: /A Stalker 2 mod/ })).toBeFalsy() // closed rows show only the name
+  await ui.press({ key: 'open:pr:p1' }) // the row opens: what the project is, and its buttons
   expect((await ui.find({ type: 'Text', text: /A Stalker 2 mod/ }))?.text).toBeTruthy()
+  await ui.press({ key: 'ptag:p1' })
+  await ui.input({ key: 'tag-input', text: 'gaming' })
+  expect(calls.find(c => c.join(' ').includes('pane.py tag'))?.slice(-5)).toEqual(['p1', '--tag', 'gaming', '--color', '#4A90D9'])
   await ui.press({ key: 'popen:p1' })
   expect(calls.some(c => c.join(' ').includes('pane.py project p1'))).toBe(true)
   expect((await ui.find({ type: 'Text', text: /Campfires decided Linked anim layer/ }))?.text).toBeTruthy()
-  await ui.press({ key: 'project-back' })
+  await ui.press({ key: 'project-back' }) // back to the list, the row still open
   await ui.press({ key: 'pdrop:p1' })
   expect(calls.some(c => c.join(' ').includes('drop-project'))).toBe(false) // first press only asks
   expect((await ui.find({ key: 'pdrop:p1' }))?.props.label).toBe('Confirm drop')
@@ -528,6 +538,23 @@ test('Projects lists every project; Open shows its memories; Drop asks first, an
   expect((await ui.find({ type: 'Text', text: /Dropped Campfires \(4 memories\)/ }))?.text).toBeTruthy()
   await ui.press({ key: 'drop-undo' })
   expect(calls.find(c => c.join(' ').includes('pane.py restore'))?.slice(-1)).toEqual(['1797000000.123'])
+  await ui.press({ key: 'tab:now' })
+  await ui.unmount()
+})
+
+test('a problem opens to what it is, and Start a fix puts a prompt in the message box', { options: { capture: false } }, async ($, on) => {
+  const calls: string[][] = []
+  engine(on, calls)
+  await $.session.start({ cwd: 'C:/mods/Campfires', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'tab:problems' })
+  expect(await ui.find({ key: 'fixit:Bedroll overrides AnimBP_Player' })).toBeFalsy() // closed until pressed
+  await ui.press({ key: 'open:pb:Bedroll overrides AnimBP_Player' })
+  await ui.press({ key: 'fixit:Bedroll overrides AnimBP_Player' })
+  const filled = calls.filter(c => c[0] === 'fill').pop()?.[1] ?? ''
+  expect(filled).toContain('"Bedroll overrides AnimBP_Player"')
+  expect(filled).toContain('memory_remember')
+  expect(calls.some(c => c[0] === 'prompt')).toBe(false) // put in the box, not sent
   await ui.press({ key: 'tab:now' })
   await ui.unmount()
 })

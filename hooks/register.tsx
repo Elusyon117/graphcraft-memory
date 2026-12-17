@@ -60,7 +60,14 @@ const dupes = atom({ plugin: 'graphcraft-memory', key: 'dupes' } as const, null 
 const SHOW_DUPES = 8
 // The pane's open tab; every project and the one opened (graph/pane.py projects); true while memory is being saved.
 const tab = atom({ plugin: 'graphcraft-memory', key: 'tab' } as const, 'now' as Tab, { shape: 'tab-1' })
-const projects = atom({ plugin: 'graphcraft-memory', key: 'projects' } as const, null as Projects | null, { shape: 'projects-1' })
+const projects = atom({ plugin: 'graphcraft-memory', key: 'projects' } as const, null as Projects | null, { shape: 'projects-2' })
+// The one list row shown open ("pr:<id>" a project, "pb:<name>" a problem), and the project whose tag is being edited.
+const expanded = atom({ plugin: 'graphcraft-memory', key: 'expanded' } as const, null as string | null, { shape: 'expanded-1' })
+const TAG_COLORS = [
+  { value: '#4A90D9', label: 'Blue' }, { value: '#57AB5A', label: 'Green' }, { value: '#E8892E', label: 'Orange' },
+  { value: '#E5534B', label: 'Red' }, { value: '#986EE2', label: 'Purple' }, { value: '#D461A6', label: 'Pink' },
+  { value: '#39B8B0', label: 'Teal' }, { value: '#D9B23A', label: 'Yellow' }, { value: '#8A8A90', label: 'Gray' },
+]
 const busy = atom({ plugin: 'graphcraft-memory', key: 'busy' } as const, false, { shape: 'busy-1' })
 
 // The warm recall process (graph/serve.py): its port and this session's token once it has said its port.
@@ -572,6 +579,21 @@ async function undoDrop($: Engine): Promise<void> {
   await refreshView($)
 }
 
+/** Saves a project's tag and color (graph/pane.py tag; an empty tag clears it), then lists the projects again. */
+async function setTag($: Engine, pr: Project, tag: string, color: string): Promise<void> {
+  await runPy($, 'pane.py', ['tag', pr.id, '--tag', tag, '--color', color], CAPTURE_TIMEOUT_MS)
+  await loadProjects($)
+}
+
+/** Puts a prompt to fix one problem in the message box, for the person to edit or send. */
+async function startFix($: Engine, p: { name: string; description?: string }, project: string): Promise<void> {
+  const text = `Let's fix this open problem in ${project || 'this project'}: "${p.name}"` +
+    (p.description ? ` (${p.description.replace(/\.$/, '')})` : '') +
+    '. Find the cause and fix it. Once it is fixed, save what fixed it with memory_remember (fixed_by).'
+  const out = await $.prompt.fill({ text, mode: 'replace' })
+  if (!out.isFilled) $.ui.toast('memory: the message box is busy; the fix prompt was not added')
+}
+
 /** "saved 4d ago" from epoch seconds: when memory learned it, not when it was decided. */
 function savedAgo(at?: number): string {
   if (!at) return ''
@@ -842,6 +864,24 @@ export const register: Register = (on, options) => {
       const current = await read($, tab)
       const proj = await read($, projects)
       const isBusy = await read($, busy)
+      const shown = await read($, expanded)
+      const toggle = (id: string) => () => void update($, expanded, x => (x === id || x === `tag:${id}` ? null : id))
+      // A list row: an arrow and its title, pressed to open it, with a chip and a count beside.
+      const listRow = (id: string, title: string, chip: unknown, aside: string, body: unknown) => {
+        const isOpen = shown === id || shown === `tag:${id}`
+        return (
+          <Box key={`row:${id}`} flexDirection="column" rowGap="xs" paddingY="xs">
+            <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap="md">
+              <Box flexDirection="row" alignItems="center" columnGap="sm" flexShrink={1} flexWrap="wrap">
+                <Button key={`open:${id}`} plain label={`${isOpen ? '▾' : '▸'} ${title}`} onPress={toggle(id)} />
+                {chip}
+              </Box>
+              {note(aside)}
+            </Box>
+            {isOpen && <Box flexDirection="column" rowGap="xs" paddingLeft="md">{body}</Box>}
+          </Box>
+        )
+      }
       // Desktop draws each section as a card; the terminal has few rows, so there sections are plain.
       const isDesktop = 'Svg' in el
       const card = isDesktop ? ({ borderStyle: 'round', borderColor: 'subtle', paddingX: 'md', paddingY: 'sm' } as const) : {}
@@ -943,12 +983,12 @@ export const register: Register = (on, options) => {
       ]
 
       const nowTab = (
-        <Box flexDirection="column" rowGap="sm">
+        <Box flexDirection="column" rowGap="sm" alignItems="stretch">
           <el.Input
             key="search"
             placeholder="Search memory: names or words"
             value={found?.query ?? ''}
-            submitLabel="search"
+            submitLabel="🔍"
             onSubmit={value => void searchMemory($, value)}
           />
           {found && (
@@ -996,7 +1036,7 @@ export const register: Register = (on, options) => {
                 <Text wrap="wrap" weight="semibold" dimColor={learned.titleIsAuto || !learned.title}>
                   {learned.title || `Session ${learned.sessionId.slice(0, 8)}`}
                 </Text>
-                {note(`${plural(learned.total, 'memory')} from this session · ${savedAgo(learned.at)} · keep what is right, drop what is not`)}
+                {note(`${plural(learned.total, 'memory')} from this session · ${savedAgo(learned.at)} · mark what is right as reviewed, drop what is not`)}
               </Box>
               <Button key="rename-start" label="Rename" variant="secondary" onPress={() => void update($, renaming, () => true)} />
             </Box>
@@ -1005,14 +1045,14 @@ export const register: Register = (on, options) => {
           {learned.facts.slice(0, SHOW_LEARNED).map(f =>
             memory(`l:${factKey(f)}`, f,
               <Box flexDirection="row" columnGap="xs">
-                <Button key={`keep:${factKey(f)}`} label="Keep" variant="secondary" onPress={() => void keep($, learned.sessionId, [factKey(f)])} />
+                <Button key={`keep:${factKey(f)}`} label="Reviewed" variant="secondary" onPress={() => void keep($, learned.sessionId, [factKey(f)])} />
                 <Button key={`drop:${factKey(f)}`} label="Drop" variant="secondary" onPress={() => void forgetFact($, f)} />
               </Box>),
           )}
           {learned.facts.length > SHOW_LEARNED && note(`+${learned.facts.length - SHOW_LEARNED} more to review`)}
           {learned.facts.length > 0 && (
             <Box flexDirection="row" columnGap="sm">
-              <Button label="Keep all" variant="primary" onPress={() => void keep($, learned.sessionId, learned.facts.map(factKey))} />
+              <Button key="keep-all" label="All reviewed" variant="primary" onPress={() => void keep($, learned.sessionId, learned.facts.map(factKey))} />
               <Button
                 label="Undo session"
                 variant="secondary"
@@ -1030,18 +1070,21 @@ export const register: Register = (on, options) => {
       )
 
       const problemsTab = !v || v.problems.length === 0 ? empty(v?.project ? `No problems recorded for ${v.project}.` : 'Open a project folder to see its problems.') : (
-        <Box flexDirection="column" rowGap="sm">
-          {note(open > 0 ? `${plural(open, 'open problem')} in ${v.project}` : `Every problem in ${v.project} is fixed`)}
-          {v.problems.map(p => (
-            <Box key={`p:${p.name}`} flexDirection="column" rowGap="xs" {...card}>
-              <Box flexDirection="row" columnGap="sm" alignItems="center" flexWrap="wrap">
-                <Text weight="semibold" wrap="wrap">{p.name}</Text>
-                <Text size="caption" color={p.fixed ? 'success' : 'warning'}>{p.fixed ? 'Fixed' : 'Open'}</Text>
-              </Box>
-              {p.description ? <Text size="footnote" wrap="wrap">{p.description}</Text> : null}
-              {p.fixed && p.fixedBy ? note(`Fixed by ${p.fixedBy}`) : null}
-            </Box>
-          ))}
+        <Box flexDirection="column">
+          {note(open > 0 ? `${plural(open, 'open problem')} in ${v.project} · open one to start a fix` : `Every problem in ${v.project} is fixed`)}
+          {v.problems.map(p =>
+            listRow(`pb:${p.name}`, p.name,
+              <Text size="caption" color={p.fixed ? 'success' : 'warning'}>{p.fixed ? 'Fixed' : 'Open'}</Text>, '',
+              <Box flexDirection="column" rowGap="xs">
+                {p.description ? <Text size="footnote" wrap="wrap">{p.description}</Text> : null}
+                {p.fixed && p.fixedBy ? note(`Fixed by ${p.fixedBy}`) : null}
+                {!p.fixed && (
+                  <Box flexDirection="row">
+                    <Button key={`fixit:${p.name}`} label="Start a fix" variant="secondary" onPress={() => void startFix($, p, v.project)} />
+                  </Box>
+                )}
+              </Box>),
+          )}
         </Box>
       )
 
@@ -1069,22 +1112,32 @@ export const register: Register = (on, options) => {
               <Button key="drop-undo" label="Undo" variant="secondary" onPress={() => void undoDrop($)} />
             </Box>
           )}
-          {note('Every project memory knows. Open one to drop single memories, or drop a whole project.')}
+          {note('Every project memory knows. Open one to see what it is, tag it, or drop it.')}
           {proj.list.length === 0 && empty('No projects in memory yet.')}
-          {proj.list.map(pr => (
-            <Box key={`pr:${pr.id}`} flexDirection="row" justifyContent="space-between" alignItems="flex-start" columnGap="md" {...card}>
-              <Box flexDirection="column" flexShrink={1} rowGap="xs">
-                <Text weight="semibold" wrap="wrap">{pr.name}</Text>
+          {proj.list.map(pr =>
+            listRow(`pr:${pr.id}`, pr.name,
+              pr.tag ? <Text size="caption" weight="semibold" color={pr.color || 'accent'}>{`# ${pr.tag}`}</Text> : null,
+              `${plural(pr.facts, 'memory')} · ${savedAgo(pr.at)}`,
+              <Box flexDirection="column" rowGap="xs">
                 {pr.description ? <Text size="footnote" wrap="wrap">{pr.description}</Text> : null}
-                {note(`${plural(pr.facts, 'memory')} · ${savedAgo(pr.at)}`)}
-              </Box>
-              <Box flexDirection="row" columnGap="xs" flexShrink={0}>
-                <Button key={`popen:${pr.id}`} label="Open" variant="secondary" onPress={() => void openProject($, pr)} />
-                <Button key={`pdrop:${pr.id}`} label={proj.confirm === pr.id ? 'Confirm drop' : 'Drop'} variant="secondary"
-                  onPress={() => void dropProject($, pr)} />
-              </Box>
-            </Box>
-          ))}
+                {shown === `tag:pr:${pr.id}` && (
+                  <Box flexDirection="column" rowGap="xs">
+                    <el.Input key="tag-input" label="Tag" value={pr.tag ?? ''} placeholder="Tag, e.g. gaming" submitLabel="save"
+                      autoFocus onSubmit={value => void setTag($, pr, value, pr.color || TAG_COLORS[0]!.value)} />
+                    <el.Select key="tag-color" label="Color" value={pr.color || TAG_COLORS[0]!.value} options={TAG_COLORS}
+                      onSelect={value => void setTag($, pr, pr.tag || 'tag', value)} />
+                  </Box>
+                )}
+                <Box flexDirection="row" columnGap="xs" flexWrap="wrap">
+                  <Button key={`popen:${pr.id}`} label="Memories" variant="secondary" onPress={() => void openProject($, pr)} />
+                  <Button key={`ptag:${pr.id}`} label={shown === `tag:pr:${pr.id}` ? 'Done' : pr.tag ? 'Edit tag' : 'Add tag'} variant="secondary"
+                    onPress={() => void update($, expanded, x => (x === `tag:pr:${pr.id}` ? `pr:${pr.id}` : `tag:pr:${pr.id}`))} />
+                  {pr.tag && <Button key={`puntag:${pr.id}`} label="Remove tag" variant="secondary" onPress={() => void setTag($, pr, '', '')} />}
+                  <Button key={`pdrop:${pr.id}`} label={proj.confirm === pr.id ? 'Confirm drop' : 'Drop'} variant="secondary"
+                    onPress={() => void dropProject($, pr)} />
+                </Box>
+              </Box>),
+          )}
         </Box>
       )
 

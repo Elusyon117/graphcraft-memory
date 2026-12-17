@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.19.0-7F77DD">
+  <img alt="version" src="https://img.shields.io/badge/version-0.20.0-7F77DD">
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-1D9E75">
   <img alt="Python standard library only" src="https://img.shields.io/badge/python-stdlib%20only-378ADD">
   <img alt="offline" src="https://img.shields.io/badge/memory-stays%20on%20your%20PC-888780">
@@ -126,11 +126,13 @@ title, what it is under it, and where it sits (`Glovebox · decided · saved 4d 
 
 - **Now:** a search box over everything remembered, and the memories Claude was just given. **Forget** retires one;
   **Fix** lets you pick the right link or tell Claude what is true.
-- **Review:** what the latest capture added. **Keep**, **Drop**, **Keep all** or **Undo session**; **Rename** names the
-  session.
-- **Problems:** this project's open and fixed problems, what each is, and what fixed it.
-- **Projects:** every project memory knows. **Open** one to drop single memories, or **Drop** a whole project (pressed
-  twice; **Undo** brings it back).
+- **Review:** what the latest capture added. **Reviewed** clears one from the list, **Drop** forgets it; **All
+  reviewed**, **Undo session**; **Rename** names the session.
+- **Problems:** this project's problems as a list; open one to see what it is and what fixed it. **Start a fix** puts
+  a prompt for it in the message box, for you to edit or send.
+- **Projects:** every project memory knows, as a list; open one to see what it is. **Add tag** gives it a tag and a
+  color (kept in `tags.json` beside the graph), **Memories** lists its memories to drop single ones, **Drop** drops the
+  whole project (pressed twice; **Undo** brings it back).
 - **Duplicates:** one thing saved under two names. **Merge** or **Not the same**.
 
 Clawd sits in the corner and changes with what you are doing: asleep in a nightcap before your first message, chilling

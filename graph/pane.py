@@ -5,6 +5,7 @@ r"""Data for the memory pane and the session brief. No model here, like recall (
     py -I pane.py projects                           every project: name, description, facts, last saved
     py -I pane.py project ID                         one project's memories, newest first
     py -I pane.py drop-project ID                    retire all of one project's memories (one timestamp)
+    py -I pane.py tag ID [--tag T] [--color HEX]     set (or, with no tag, clear) a project's tag and its color
     py -I pane.py restore AT                         bring back what one drop retired (AT from drop-project)
     py -I pane.py links SOURCE_ID TARGET_ID              the links the vocabulary allows between two nodes, both ways
     py -I pane.py relink SOURCE_ID PREDICATE TARGET_ID NEW --session ID [--project DIR]
@@ -137,16 +138,46 @@ def _project_facts(db, pid: str) -> list:
             for s, p, t, si, ti, at in rows]
 
 
+TAG_COLORS = {"#E5534B", "#E8892E", "#D9B23A", "#57AB5A", "#39B8B0", "#4A90D9", "#986EE2", "#D461A6", "#8A8A90"}
+
+
+def _tags_file():
+    return store.db_path().parent / "tags.json"
+
+
+def tags() -> dict:
+    """{project id: {"tag", "color"}}: the user's own labels, kept beside the graph (CLAUDE.md rule 2)."""
+    try:
+        raw = json.loads(_tags_file().read_text(encoding="utf-8"))
+        return raw if isinstance(raw, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def set_tag(pid: str, tag: str, color: str) -> dict:
+    all_ = tags()
+    tag = " ".join(tag.split())[:24]
+    if tag:
+        all_[pid] = {"tag": tag, "color": color if color in TAG_COLORS else "#4A90D9"}
+    else:
+        all_.pop(pid, None)
+    _tags_file().parent.mkdir(parents=True, exist_ok=True)
+    _tags_file().write_text(json.dumps(all_, indent=2), encoding="utf-8")
+    return {"tag": all_.get(pid)}
+
+
 def projects() -> dict:
     db = store.connect(create=False)
     if db is None:
         return {"projects": []}
     with closing(db):
-        out = []
+        out, labels = [], tags()
         for pid, name, desc in db.execute("SELECT id, name, description FROM entities WHERE type='PROJECT'").fetchall():
             facts = _project_facts(db, pid)
             if facts:
-                out.append({"id": pid, "name": name, "description": desc, "facts": len(facts), "at": facts[0]["at"]})
+                label = labels.get(pid) or {}
+                out.append({"id": pid, "name": name, "description": desc, "facts": len(facts), "at": facts[0]["at"],
+                            "tag": label.get("tag", ""), "color": label.get("color", "")})
         out.sort(key=lambda p: -p["at"])
         return {"projects": out}
 
@@ -243,6 +274,10 @@ def main(argv=None) -> int:
     for name in ("project", "drop-project"):
         sub.add_parser(name).add_argument("id")
     sub.add_parser("restore").add_argument("at")
+    tg = sub.add_parser("tag")
+    tg.add_argument("id")
+    tg.add_argument("--tag", default="")
+    tg.add_argument("--color", default="")
     lk = sub.add_parser("links")
     lk.add_argument("source_id")
     lk.add_argument("target_id")
@@ -265,6 +300,8 @@ def main(argv=None) -> int:
             out = project(args.id)
         elif args.cmd == "drop-project":
             out = drop_project(args.id)
+        elif args.cmd == "tag":
+            out = set_tag(args.id, args.tag, args.color)
         elif args.cmd == "restore":
             out = restore(args.at)
         elif args.cmd == "links":

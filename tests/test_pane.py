@@ -75,6 +75,15 @@ class PaneTest(unittest.TestCase):
         self.assertEqual(pane.restore(dropped["at"])["restored"], 5)
         self.assertEqual(pane.project(pid)["total"], 5)
 
+    def test_a_project_tag_is_kept_beside_the_graph_and_listed(self):
+        pid = pane.projects()["projects"][0]["id"]
+        self.assertEqual(pane.set_tag(pid, "  gaming  ", "#57AB5A")["tag"], {"tag": "gaming", "color": "#57AB5A"})
+        self.assertEqual(pane.set_tag(pid, "mods", "javascript:x")["tag"]["color"], "#4A90D9")  # unknown color: default
+        listed = pane.projects()["projects"][0]
+        self.assertEqual((listed["tag"], listed["color"]), ("mods", "#4A90D9"))
+        pane.set_tag(pid, "", "")
+        self.assertEqual(pane.projects()["projects"][0]["tag"], "")
+
     def test_links_follow_the_vocabulary_both_ways(self):
         crash, layer = self.ids("Swap crash", "PROBLEM", "Linked layer", "DECISION")
         values = {x["value"] for x in pane.links(crash, layer)["links"]}
