@@ -51,13 +51,15 @@ class ClawdTest(unittest.TestCase):
             self.assertNotIn("<script", svg)
             self.assertNotRegex(svg, r"\son\w+=")
             self.assertLessEqual(len(svg), clawd.MAX_SVG)
-            self.assertEqual((out[key]["width"], out[key]["height"]), (77, 64))
+            self.assertEqual((out[key]["width"], out[key]["height"]), (96, 64))
         self.assertEqual(set(out["modes"]), {"sleeping", "chill", "detective", "reading", "gym", "explorer", "chef", "rocket"})
         for art in out["modes"].values():
             self.assertTrue(art["svg"].startswith("<svg") and art["svg"].endswith("</svg>"))
             self.assertNotIn("<script", art["svg"])
             self.assertLessEqual(len(art["svg"]), clawd.MAX_SVG)
             self.assertTrue(art["alt"])
+            self.assertEqual((art["width"], art["height"]), (96, 64))  # one size on every tab: the header never moves
+            self.assertIn('viewBox="0 0 192 128"', art["svg"])
 
     def test_without_the_pet_mod_the_stand_in_clawd_is_drawn(self):
         out = clawd.build()

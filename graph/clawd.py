@@ -36,6 +36,9 @@ MAX_SVG = 120_000  # the pane's Svg takes at most 131072 characters
 # head (BUBBLE_AT), and the drawing shows VIEW. The pet's own speech bubble in Thinking (above y 60) is clipped off.
 CLAWD = (32, 60, 128, 128)
 VIEW = (32, 0, 186, 128)
+# Every mode is drawn in this one frame (all of their props fit), so Clawd keeps one size and place on every tab and
+# the pane's header never changes height.
+FRAME = (0, 0, 192, 128)
 BUBBLE_AT = (104, 0)
 
 BODY, SHADE, EYE = "#D97757", "#BF694D", "#000000"
@@ -267,7 +270,7 @@ def bubble(lit: bool) -> str:
 
 
 def compose(clawd_layer: str, lit: bool) -> dict:
-    x0, y0, x1, y1 = VIEW
+    x0, y0, x1, y1 = FRAME
     bx, by = BUBBLE_AT
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x0} {y0} {x1 - x0} {y1 - y0}">'
            f'{clawd_layer}<g transform="translate({bx} {by})">{bubble(lit)}</g></svg>')
@@ -278,7 +281,9 @@ STILL = "LookingAroundEyesOnly"  # the pet's calmest animation: its first frame 
 
 
 def mode_art(base: str, name: str) -> dict:
-    make, step_ms, (x, y, w, h), alt = clawd_modes.MODES[name]
+    make, step_ms, _, alt = clawd_modes.MODES[name]
+    x, y, x1, y1 = FRAME
+    w, h = x1 - x, y1 - y
     shots = make()
     props = loop_layer(shots, 0, 0, 4, clawd_modes.PALETTE, step_ms)
     scene = base + props

@@ -44,6 +44,9 @@ const PANE_ROWS = 22
 const SHOW_USED = 8
 const SHOW_LEARNED = 10
 const SHOW_PROJECT = 12
+// Clawd's size in the pane, the same in every mode (graph/clawd.py FRAME at half scale).
+const CLAWD_W = 96
+const CLAWD_H = 64
 // Change a tag when that value's fields change: it declines what an earlier version stored, which outlives a reload.
 const used = atom({ plugin: 'graphcraft-memory', key: 'used' } as const, null, { shape: 'used-2' })
 const view = atom({ plugin: 'graphcraft-memory', key: 'view' } as const, null, { shape: 'view-2' })
@@ -1215,7 +1218,12 @@ export const register: Register = (on, options) => {
         <Box flexDirection="column" rowGap="md" height={e.props.scroll.bodyRows}>
           <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap="md" flexShrink={0}>
             <Box flexDirection="row" alignItems="center" columnGap="sm" flexShrink={1}>
-              {'Svg' in el && art && <el.Svg source={art.svg} alt={art.alt ?? 'Clawd'} width={art.width} height={art.height} />}
+              {'Svg' in el && (
+                // A fixed slot: every mode is 96 by 64, and the header keeps its height before he loads too.
+                <Box width={CLAWD_W} height={CLAWD_H} flexShrink={0}>
+                  {art && <el.Svg source={art.svg} alt={art.alt ?? 'Clawd'} width={CLAWD_W} height={CLAWD_H} />}
+                </Box>
+              )}
               <Box flexDirection="column" flexShrink={1}>
                 <Text weight="semibold" size="heading">
                   {v?.project || 'Memory'}
