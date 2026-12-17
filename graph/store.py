@@ -427,6 +427,25 @@ def retire_ids(db: sqlite3.Connection, source_id: str, predicate: str, target_id
     return cur.rowcount
 
 
+def enrich(db: sqlite3.Connection, facts: list) -> list:
+    """Each fact with both ends' type and description and when it was saved: the pane titles a memory by its
+    target's name and puts the description under it."""
+    ids = list({i for f in facts for i in (f["source_id"], f["target_id"])})
+    if not ids:
+        return facts
+    marks = ",".join("?" * len(ids))
+    node = {i: (t, d) for i, t, d in db.execute(
+        f"SELECT id, type, description FROM entities WHERE id IN ({marks})", ids)}  # noqa: S608
+    for f in facts:
+        f["source_type"], f["source_desc"] = node.get(f["source_id"], ("", ""))
+        f["target_type"], f["target_desc"] = node.get(f["target_id"], ("", ""))
+        if "at" not in f:
+            row = db.execute("SELECT MAX(created) FROM relations WHERE source_id=? AND predicate=? AND target_id=?",
+                             (f["source_id"], f["predicate"], f["target_id"])).fetchone()
+            f["at"] = round(row[0] or 0)
+    return facts
+
+
 def forget_origin(db: sqlite3.Connection, origin_id: int) -> dict:
     """Remove what one origin added: its relations, then nodes it created that nothing links any more."""
     rel = db.execute("DELETE FROM relations WHERE origin_id=?", (origin_id,)).rowcount

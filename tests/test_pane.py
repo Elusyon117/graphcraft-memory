@@ -62,6 +62,19 @@ class PaneTest(unittest.TestCase):
     def ids(self, a, at, b, bt):
         return store.entity_id(at, a), store.entity_id(bt, b)
 
+    def test_project_drop_takes_its_memories_and_restore_brings_them_back(self):
+        listed = pane.projects()["projects"]
+        self.assertEqual([p["name"] for p in listed], ["Campfires"])
+        pid = listed[0]["id"]
+        facts = pane.project(pid)["facts"]
+        self.assertEqual(len(facts), 5)  # its own four and Swap crash fixed_by Linked layer; not User prefers
+        self.assertEqual({f["target_type"] for f in facts}, {"PROBLEM", "DECISION"})
+        dropped = pane.drop_project(pid)
+        self.assertEqual(dropped["retired"], 5)
+        self.assertEqual(pane.projects()["projects"], [])
+        self.assertEqual(pane.restore(dropped["at"])["restored"], 5)
+        self.assertEqual(pane.project(pid)["total"], 5)
+
     def test_links_follow_the_vocabulary_both_ways(self):
         crash, layer = self.ids("Swap crash", "PROBLEM", "Linked layer", "DECISION")
         values = {x["value"] for x in pane.links(crash, layer)["links"]}

@@ -1,10 +1,13 @@
 r"""Clawd for the Memory pane: Clawd thinking, with a memory bubble that builds a little knowledge graph.
 
-    py -I clawd.py svg       {"lit": {"svg", "width", "height"}, "idle": {...}, "source": "clawd-pet 0.29.5" | "own"}
+    py -I clawd.py svg       {"lit": {"svg", "width", "height"}, "idle": {...}, "modes": {name: {..., "alt"}},
+                              "source": "clawd-pet 0.29.5" | "own"}
 
 - lit (facts were recalled for the last prompt): Clawd ponders while, in the bubble, nodes appear one by one and links
   grow between them with a bright tip, as recall walks the graph; then it glows twice, dims and starts over.
 - idle: Clawd looks around; the bubble rests dim and dotted, its nodes twinkle in turn, and a speck rises into it.
+- modes (graph/clawd_modes.py): sleeping, chill, detective, reading, gym, explorer, chef, rocket: original props and
+  faces, looped over one still frame of Clawd, for what the pane is showing.
 
 The bubble (and the stand-in Clawd) is pixel art: a small grid, a few frames, swapped every 160 ms in a plain loop, the
 way zonecraft's crab scenes are drawn.
@@ -20,6 +23,9 @@ import os
 import struct
 import sys
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import clawd_modes  # noqa: E402
 
 ANIMATIONS = {"lit": "Thinking", "idle": "LookingAround"}  # the pet's own: pondering; looking around
 FPS = 12
@@ -216,7 +222,7 @@ def own_frames(lit: bool) -> list:
     return out
 
 
-def _runs(f, keep, ox, oy, cell):
+def _runs(f, keep, ox, oy, cell, colors=None):
     """Horizontal runs of one color as rects; keep(x, y) picks the pixels drawn."""
     out = []
     for y, row in enumerate(f):
@@ -229,26 +235,26 @@ def _runs(f, keep, ox, oy, cell):
             end = x + 1
             while end < len(row) and row[end] == c and keep(end, y):
                 end += 1
-            color, alpha = COLORS[c]
+            color, alpha = (colors or COLORS)[c]
             out.append(f'<rect x="{ox + x * cell}" y="{oy + y * cell}" width="{(end - x) * cell}" height="{cell}"'
                        f' fill="{color}"{"" if alpha == 1 else f" fill-opacity={chr(34)}{alpha}{chr(34)}"}/>')
             x = end
     return "".join(out)
 
 
-def loop_layer(frames_: list, ox: int, oy: int, cell: int) -> str:
+def loop_layer(frames_: list, ox: int, oy: int, cell: int, colors=None, step_ms: int = STEP_MS) -> str:
     """The pixels every frame shares drawn once; each frame's own pixels in a group shown in its turn."""
     n = len(frames_)
-    dur = f"{n * STEP_MS / 1000:.2f}s"
+    dur = f"{n * step_ms / 1000:.2f}s"
 
     def same(x, y):
         return all(f[y][x] == frames_[0][y][x] for f in frames_)
-    body = _runs(frames_[0], same, ox, oy, cell)
+    body = _runs(frames_[0], same, ox, oy, cell, colors)
     for k, f in enumerate(frames_):
         values = ";".join("visible" if i == k else "hidden" for i in range(n))
         body += (f'<g visibility="{"visible" if k == 0 else "hidden"}"><animate attributeName="visibility"'
                  f' values="{values}" dur="{dur}" calcMode="discrete" repeatCount="indefinite"/>'
-                 f'{_runs(f, lambda x, y: not same(x, y), ox, oy, cell)}</g>')
+                 f'{_runs(f, lambda x, y: not same(x, y), ox, oy, cell, colors)}</g>')
     return f'<g shape-rendering="crispEdges">{body}</g>'
 
 
@@ -268,14 +274,35 @@ def compose(clawd_layer: str, lit: bool) -> dict:
     return {"svg": svg, "width": round((x1 - x0) * SCALE), "height": round((y1 - y0) * SCALE)}
 
 
+STILL = "LookingAroundEyesOnly"  # the pet's calmest animation: its first frame is Clawd standing, eyes ahead
+
+
+def mode_art(base: str, name: str) -> dict:
+    make, step_ms, (x, y, w, h), alt = clawd_modes.MODES[name]
+    shots = make()
+    props = loop_layer(shots, 0, 0, 4, clawd_modes.PALETTE, step_ms)
+    scene = base + props
+    bob = clawd_modes.BOB.get(name)
+    if bob:  # discrete, in step with the frames
+        scene = (f'<g>{scene}<animateTransform attributeName="transform" type="translate" calcMode="discrete"'
+                 f' values="{";".join(f"0 {d}" for d in bob)}" dur="{len(shots) * step_ms / 1000:.2f}s"'
+                 f' repeatCount="indefinite"/></g>')
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x} {y} {w} {h}">{scene}</svg>'
+    return {"svg": svg, "width": round(w * SCALE), "height": round(h * SCALE), "alt": alt}
+
+
 def build() -> dict:
     root = frames_root()
     sets = {k: frames(root / name) for k, name in ANIMATIONS.items()} if root else {}
     if sets and all(sets.values()):
+        still = (frames(root / STILL) if (root / STILL).is_dir() else [])[:1] or sets["idle"][:1]
         out = {k: compose(pet_layer(pngs), k == "lit") for k, pngs in sets.items()}
-        if all(len(v["svg"]) <= MAX_SVG for v in out.values()):
+        out["modes"] = {m: mode_art(pet_layer(still), m) for m in clawd_modes.MODES}
+        if all(len(v["svg"]) <= MAX_SVG for v in [out["lit"], out["idle"], *out["modes"].values()]):
             return {**out, "source": f"clawd-pet {root.parent.name}"}
-    return {"lit": compose(own_layer(True), True), "idle": compose(own_layer(False), False), "source": "own"}
+    still_own = loop_layer([[list(r) for r in OWN]], CLAWD[0], 64, 8)
+    return {"lit": compose(own_layer(True), True), "idle": compose(own_layer(False), False),
+            "modes": {m: mode_art(still_own, m) for m in clawd_modes.MODES}, "source": "own"}
 
 
 def main(argv=None) -> int:

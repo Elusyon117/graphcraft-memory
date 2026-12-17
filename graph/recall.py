@@ -357,6 +357,7 @@ def recall(prompt: str, cwd: str = "", hops: int | None = None, db=None, max_fac
     # Facts after the budget ran out were never marked: they are neither again nor sent.
     kept = [t for t in triples[:max_facts] if t.get("again") or "f:" + "|".join((t["source_id"], t["predicate"], t["target_id"])) in new_keys]
 
+    store.enrich(db, kept)
     names = {n for t in kept if not t["again"] for n in (t["source"], t["target"])}
     notes = []
     for eid, name, desc in db.execute(

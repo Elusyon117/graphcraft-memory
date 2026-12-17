@@ -1,7 +1,11 @@
 // graphcraft-memory's session values, read by the memory pane and the brief band.
 
 /** One fact as the pane shows it; the ids are what Forget and Drop retire. */
-export type PaneFact = { source: string; predicate: string; target: string; source_id: string; target_id: string }
+export type PaneFact = {
+  source: string; predicate: string; target: string; source_id: string; target_id: string
+  /** store.enrich: both ends' type and description, and when it was saved (epoch seconds). */
+  source_type?: string; source_desc?: string; target_type?: string; target_desc?: string; at?: number
+}
 
 /** What recall handed Claude for the latest prompt. */
 export type Used = { matched: string[]; more: number; facts: PaneFact[] }
@@ -11,7 +15,7 @@ export type PaneView = {
   project: string
   brief: string
   learned: { sessionId: string; at: number; total: number; facts: PaneFact[]; title: string; titleIsAuto: boolean } | null
-  problems: { name: string; fixed: boolean; fixedBy: string }[]
+  problems: { name: string; description?: string; fixed: boolean; fixedBy: string }[]
 }
 
 /** The pane's search: what was asked and the facts found (memory_search's triples). */
@@ -27,8 +31,19 @@ export type DupePair = { score: number; from: DupeNode; into: DupeNode }
 export type Dupes = { pairs: DupePair[]; last: { merge: number; text: string } | null }
 
 /** graph/clawd.py svg: Clawd from the clawd-pet mod's frames, when that mod is installed. */
-export type ClawdArt = { svg: string; width: number; height: number }
-export type Clawd = { lit: ClawdArt; idle: ClawdArt; source: string }
+export type ClawdArt = { svg: string; width: number; height: number; alt?: string }
+export type Clawd = { lit: ClawdArt; idle: ClawdArt; modes?: Record<string, ClawdArt>; source: string }
+
+/** The pane's tabs. */
+export type Tab = 'now' | 'review' | 'problems' | 'projects' | 'duplicates'
+/** graph/pane.py projects, one project; and one opened, with its memories. */
+export type Project = { id: string; name: string; description: string; facts: number; at: number }
+export type Projects = {
+  list: Project[]
+  open: { id: string; name: string; facts: PaneFact[]; total: number } | null
+  confirm: string | null
+  dropped: { name: string; at: string; retired: number } | null
+}
 
 declare module 'claude-code' {
   interface PluginState {
@@ -41,6 +56,9 @@ declare module 'claude-code' {
       searched: Shaped<Searched | null>
       fixing: Shaped<Fixing | null>
       dupes: Shaped<Dupes | null>
+      tab: Shaped<Tab>
+      projects: Shaped<Projects | null>
+      busy: Shaped<boolean>
     }
   }
 }

@@ -17,7 +17,9 @@ const RECALL = {
 }
 
 const ART = (name: string) => ({ svg: `<svg xmlns="http://www.w3.org/2000/svg"><title>${name}</title></svg>`, width: 77, height: 64 })
-const CLAWD = { lit: ART('lit'), idle: ART('idle'), source: 'own' }
+const MODE = (name: string) => ({ ...ART(name), alt: name })
+const CLAWD = { lit: ART('lit'), idle: ART('idle'), modes: { sleeping: MODE('sleeping'), chill: MODE('chill'), explorer: MODE('explorer'), reading: MODE('reading') }, source: 'own' }
+const PROJECT = { id: 'p1', name: 'Campfires', description: 'A Stalker 2 mod', facts: 4, at: 1 }
 
 const VOCAB = { types: { PROJECT: 'A folder', DECISION: 'A choice' }, predicates: { decided: 'PROJECT decided DECISION' } }
 
@@ -94,6 +96,10 @@ function engine(on: Parameters<Parameters<typeof test>[1]>[1], calls: string[][]
       : argv.includes('dupes.py undo') ? ((merged = false), { undone: 7, restored: 'warm recall' })
       : argv.includes('dupes.py distinct') ? { distinct: ['n1', 'n2'] }
       : argv.includes('store.py rename') ? { renamed: 's-1-full-id', title: e.argv[e.argv.length - 1] }
+      : argv.includes('pane.py projects') ? { projects: [PROJECT] }
+      : argv.includes('pane.py project') ? { facts: [FACT], total: 1 }
+      : argv.includes('pane.py drop-project') ? { retired: 4, at: '1797000000.123' }
+      : argv.includes('pane.py restore') ? { restored: 4 }
       : argv.includes('pane.py state') ? STATE : argv.includes('pane.py forget') ? { retired: 1 } : { files: [] }
     return {
       value: {
@@ -113,10 +119,14 @@ test('the pane shows used facts, learned facts and problems, on terminal and des
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     expect((await ui.find({ type: 'Text', text: /matched "Campfires"/ }))?.text).toBeTruthy()
-    expect((await ui.find({ type: 'Text', text: /Linked anim layer/ }))?.text).toContain('decided')
-    expect((await ui.find({ type: 'Text', text: /Short replies/ }))?.text).toContain('prefers')
+    expect((await ui.find({ type: 'Text', text: /^Linked anim layer$/ }))?.text).toBeTruthy() // the title
+    expect((await ui.find({ type: 'Text', text: /Campfires decided Linked anim layer/ }))?.text).toBeTruthy() // the subtitle
+    await ui.press({ key: 'tab:review' })
+    expect((await ui.find({ type: 'Text', text: /User prefers Short replies/ }))?.text).toBeTruthy()
+    await ui.press({ key: 'tab:problems' })
     expect((await ui.find({ type: 'Text', text: /Bedroll overrides/ }))?.text).toBeTruthy()
-    expect((await ui.find({ type: 'Text', text: /● open/ }))?.text).toBeTruthy()
+    expect((await ui.find({ type: 'Text', text: /^Open$/ }))?.text).toBeTruthy()
+    await ui.press({ key: 'tab:now' })
     const clawd = await ui.find({ type: 'Svg' } as never)
     if (surface === 'desktop') expect(clawd).toBeTruthy()
     else expect(clawd).toBeFalsy()
@@ -144,6 +154,7 @@ test('Keep hides a learned fact without touching the graph', { options: { captur
   await $.prompt.submit({ text: 'hello Campfires' })
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'tab:review' })
   await ui.press({ key: 'keep:u|prefers|p' })
   expect(await ui.find({ type: 'Text', text: /Short replies/ })).toBeFalsy()
   expect((await ui.find({ type: 'Text', text: /All reviewed/ }))?.text).toBeTruthy()
@@ -199,12 +210,14 @@ test('the pane names the last session, and Rename saves a new name', { options: 
   for (const surface of ['terminal', 'desktop'] as const) {
     calls.length = 0
     const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'tab:review' })
     expect((await ui.find({ type: 'Text', text: /Fix the sit-animation crash/ }))?.text).toBeTruthy()
     await ui.press({ key: 'rename-start' })
     await ui.input({ key: 'rename', text: 'Campfire sit fix' })
     const ran = calls.find(c => c.join(' ').includes('store.py rename'))
     expect(ran?.slice(-4)).toEqual(['rename', 's-1', '--', 'Campfire sit fix'])
     expect(await ui.find({ key: 'rename' })).toBeFalsy() // the field closes after Enter
+    await ui.press({ key: 'tab:now' })
     await ui.unmount()
   }
 })
@@ -229,7 +242,7 @@ test('search lists matching facts, and Clear puts the pane back', { options: { c
     await ui.input({ key: 'search', text: 'anim layer' })
     expect(calls.find(c => c.join(' ').includes('tools.py search'))?.slice(-2)).toEqual(['--', 'anim layer'])
     expect((await ui.find({ type: 'Text', text: /Search: anim layer/ }))?.text).toBeTruthy()
-    expect((await ui.find({ type: 'Text', text: /Linked anim layer/ }))?.text).toContain('decided')
+    expect((await ui.find({ type: 'Text', text: /Campfires decided Linked anim layer/ }))?.text).toBeTruthy()
     await ui.press({ key: 'search-clear' })
     expect(await ui.find({ type: 'Text', text: /Search: anim layer/ })).toBeFalsy()
     await ui.unmount()
@@ -247,7 +260,7 @@ test('Fix offers the allowed links and saves the one picked', { options: { captu
   await ui.select({ key: 'fix-link:u', value: 'avoids' } as never)
   const ran = calls.find(c => c.join(' ').includes('pane.py relink'))?.join(' ')
   expect(ran).toContain('relink a decided b avoids --session sess-1')
-  expect((await ui.find({ type: 'Text', text: /Linked anim layer/ }))?.text).toContain('avoids')
+  expect((await ui.find({ type: 'Text', text: /Campfires avoids Linked anim layer/ }))?.text).toBeTruthy()
   expect(await ui.find({ key: 'fix-link:u' })).toBeFalsy()
   await ui.unmount()
 })
@@ -277,7 +290,7 @@ test('Fix on a fact that is both recalled and searched draws one box, and the pa
     await ui.press({ key: `fix:${where}:a|decided|b` })
     expect(await ui.find({ key: `fix-link:${where}` })).toBeTruthy()
     expect(await ui.find({ key: `fix-link:${where === 's' ? 'u' : 's'}` })).toBeFalsy()
-    expect((await ui.find({ type: 'Text', text: /Used for this prompt/ }))?.text).toBeTruthy()
+    expect((await ui.find({ type: 'Text', text: /Used for your last message/ }))?.text).toBeTruthy()
     await ui.unmount()
   }
 })
@@ -405,10 +418,13 @@ test('Duplicates offers likely pairs; Merge joins them, Undo puts them back', { 
   await new Promise(done => setTimeout(done, 20)) // suggestions load after session start
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect((await ui.find({ type: 'Text', text: /warm recall\s+into\s+Warm recall process/ }))?.text).toBeTruthy()
+    await ui.press({ key: 'tab:duplicates' })
+    expect((await ui.find({ type: 'Text', text: /Also saved as "warm recall"/ }))?.text).toBeTruthy()
+    await ui.press({ key: 'tab:now' })
     await ui.unmount()
   }
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'tab:duplicates' })
   await ui.press({ key: 'merge:n1|n2' })
   expect(calls.find(c => c.join(' ').includes('dupes.py merge'))?.slice(-3)).toEqual(['merge', 'n1', 'n2'])
   expect((await ui.find({ type: 'Text', text: /Merged "warm recall" into "Warm recall process"/ }))?.text).toBeTruthy()
@@ -426,6 +442,7 @@ test('Not the same hides the pair and records it', { options: { capture: false }
   await $.session.start({ cwd: 'C:/mods/Campfires', surface: 'desktop', isInteractive: true })
   await new Promise(done => setTimeout(done, 20))
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'tab:duplicates' })
   await ui.press({ key: 'distinct:n1|n2' })
   expect(calls.find(c => c.join(' ').includes('dupes.py distinct'))?.slice(-2)).toEqual(['n1', 'n2'])
   expect(await ui.find({ key: 'merge:n1|n2' })).toBeFalsy()
@@ -488,4 +505,29 @@ test('a doc that fails to read says why in a toast', { options: { captureEvery: 
   await new Promise(done => setTimeout(done, 30))
   expect(calls.some(c => c.join(' ').includes('docs.py apply'))).toBe(false)
   expect(calls.some(c => c[0] === 'toast' && c[1]!.includes('could not read CLAUDE.md: model aborted'))).toBe(true)
+})
+
+test('Projects lists every project; Open shows its memories; Drop asks first, and Undo brings it back', { options: { capture: false } }, async ($, on) => {
+  const calls: string[][] = []
+  engine(on, calls)
+  await $.session.start({ cwd: 'C:/mods/Campfires', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Svg' } as never))?.props.alt).toBe('sleeping') // no message yet
+  await ui.press({ key: 'tab:projects' })
+  expect((await ui.find({ type: 'Svg' } as never))?.props.alt).toBe('explorer')
+  expect((await ui.find({ type: 'Text', text: /A Stalker 2 mod/ }))?.text).toBeTruthy()
+  await ui.press({ key: 'popen:p1' })
+  expect(calls.some(c => c.join(' ').includes('pane.py project p1'))).toBe(true)
+  expect((await ui.find({ type: 'Text', text: /Campfires decided Linked anim layer/ }))?.text).toBeTruthy()
+  await ui.press({ key: 'project-back' })
+  await ui.press({ key: 'pdrop:p1' })
+  expect(calls.some(c => c.join(' ').includes('drop-project'))).toBe(false) // first press only asks
+  expect((await ui.find({ key: 'pdrop:p1' }))?.props.label).toBe('Confirm drop')
+  await ui.press({ key: 'pdrop:p1' })
+  expect(calls.some(c => c.join(' ').includes('pane.py drop-project p1'))).toBe(true)
+  expect((await ui.find({ type: 'Text', text: /Dropped Campfires \(4 memories\)/ }))?.text).toBeTruthy()
+  await ui.press({ key: 'drop-undo' })
+  expect(calls.find(c => c.join(' ').includes('pane.py restore'))?.slice(-1)).toEqual(['1797000000.123'])
+  await ui.press({ key: 'tab:now' })
+  await ui.unmount()
 })

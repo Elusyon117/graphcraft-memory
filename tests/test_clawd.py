@@ -52,6 +52,12 @@ class ClawdTest(unittest.TestCase):
             self.assertNotRegex(svg, r"\son\w+=")
             self.assertLessEqual(len(svg), clawd.MAX_SVG)
             self.assertEqual((out[key]["width"], out[key]["height"]), (77, 64))
+        self.assertEqual(set(out["modes"]), {"sleeping", "chill", "detective", "reading", "gym", "explorer", "chef", "rocket"})
+        for art in out["modes"].values():
+            self.assertTrue(art["svg"].startswith("<svg") and art["svg"].endswith("</svg>"))
+            self.assertNotIn("<script", art["svg"])
+            self.assertLessEqual(len(art["svg"]), clawd.MAX_SVG)
+            self.assertTrue(art["alt"])
 
     def test_without_the_pet_mod_the_stand_in_clawd_is_drawn(self):
         out = clawd.build()
@@ -72,6 +78,18 @@ class ClawdTest(unittest.TestCase):
     def test_a_missing_animation_falls_back(self):
         self.install_pet(counts=(("Thinking", 2),))
         self.assertEqual(clawd.build()["source"], "own")
+
+    def test_modes_draw_on_one_grid_with_known_colors_and_keep_the_face(self):
+        import clawd_modes
+        for name, (make, step, view, alt) in clawd_modes.MODES.items():
+            frames = make()
+            self.assertGreaterEqual(len(frames), 8, name)
+            for f in frames:
+                self.assertEqual((len(f), len(f[0])), (clawd_modes.H, clawd_modes.W), name)
+                self.assertTrue(set("".join(map("".join, f))) <= set(clawd_modes.PALETTE) | {"."}, name)
+                for x, y in clawd_modes.EYE_AT:  # each eye patch is repainted every frame: a face, never a gap
+                    self.assertTrue(all(f[y + dy][x + dx] != "." for dy in (0, 1) for dx in range(4)), name)
+            self.assertEqual(len(clawd_modes.BOB.get(name, frames)), len(frames), name)
 
     def test_lit_bubble_builds_the_graph_step_by_step(self):
         frames = clawd.bubble_frames(True)

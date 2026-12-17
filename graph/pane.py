@@ -2,6 +2,10 @@ r"""Data for the memory pane and the session brief. No model here, like recall (
 
     py -I pane.py state [--cwd DIR]                  {"project", "brief", "learned", "problems"}
     py -I pane.py forget SOURCE_ID PREDICATE TARGET_ID   retire one fact (kept for history, never recalled again)
+    py -I pane.py projects                           every project: name, description, facts, last saved
+    py -I pane.py project ID                         one project's memories, newest first
+    py -I pane.py drop-project ID                    retire all of one project's memories (one timestamp)
+    py -I pane.py restore AT                         bring back what one drop retired (AT from drop-project)
     py -I pane.py links SOURCE_ID TARGET_ID              the links the vocabulary allows between two nodes, both ways
     py -I pane.py relink SOURCE_ID PREDICATE TARGET_ID NEW --session ID [--project DIR]
                                                          correct a fact's link: NEW is a predicate, or ~predicate for
@@ -47,7 +51,7 @@ def learned(db) -> dict | None:
                  " JOIN entities es ON es.id=r.source_id JOIN entities et ON et.id=r.target_id"
                  " WHERE r.origin_id=? AND r.retired IS NULL ORDER BY r.created, es.name", (row[0],))]
     title, auto = store.title_of(db, row[0])
-    return {"sessionId": row[1], "at": round(row[2]), "total": len(facts), "facts": facts[:MAX_LEARNED],
+    return {"sessionId": row[1], "at": round(row[2]), "total": len(facts), "facts": store.enrich(db, facts[:MAX_LEARNED]),
             "title": title, "titleIsAuto": auto}
 
 
@@ -68,9 +72,10 @@ def project_view(db, cwd: str) -> dict:
 
     problems = []
     for eid, pname, _ in (n for n in near if n[2] == "PROBLEM"):
+        desc = db.execute("SELECT description FROM entities WHERE id=?", (eid,)).fetchone()[0]
         fix = db.execute("SELECT e.name FROM relations r JOIN entities e ON e.id=r.target_id WHERE r.source_id=?"
                          " AND r.predicate='fixed_by' AND r.retired IS NULL", (eid,)).fetchone()
-        problems.append({"name": pname, "fixed": fix is not None, "fixedBy": fix[0] if fix else "",
+        problems.append({"name": pname, "description": desc, "fixed": fix is not None, "fixedBy": fix[0] if fix else "",
                          "at": newest(eid)})
     problems.sort(key=lambda p: (p["fixed"], -p["at"]))
     decisions = sorted((n for n in near if n[2] == "DECISION"), key=lambda n: -newest(n[0]))
@@ -103,6 +108,81 @@ def forget(source_id: str, predicate: str, target_id: str) -> dict:
         return {"retired": 0}
     with closing(db):
         return {"retired": store.retire_ids(db, source_id, predicate, target_id)}
+
+
+MAX_PROJECT_FACTS = 60
+FACT_COLS = ("SELECT es.name, r.predicate, et.name, r.source_id, r.target_id, MAX(r.created) FROM relations r"
+             " JOIN entities es ON es.id=r.source_id JOIN entities et ON et.id=r.target_id")
+
+
+def _project_facts(db, pid: str) -> list:
+    """A project's memories: its own facts, and every fact of a node linked to it and to no other project (a
+    decision of Glovebox's is Glovebox's; a tool two projects use belongs to neither alone)."""
+    near = {r[0] for r in db.execute(
+        "SELECT CASE WHEN source_id=? THEN target_id ELSE source_id END FROM relations"
+        " WHERE retired IS NULL AND (source_id=? OR target_id=?)", (pid, pid, pid))}
+    own = {pid}
+    for n in near:
+        other = db.execute(
+            "SELECT 1 FROM relations r JOIN entities e ON e.id = CASE WHEN r.source_id=? THEN r.target_id"
+            " ELSE r.source_id END WHERE r.retired IS NULL AND (r.source_id=? OR r.target_id=?)"
+            " AND e.type IN ('PROJECT', 'PERSON') AND e.id != ? LIMIT 1", (n, n, n, pid)).fetchone()
+        if not other:
+            own.add(n)
+    marks = ",".join("?" * len(own))
+    rows = db.execute(f"{FACT_COLS} WHERE r.retired IS NULL AND (r.source_id IN ({marks}) OR r.target_id IN ({marks}))"
+                      " GROUP BY r.source_id, r.predicate, r.target_id ORDER BY MAX(r.created) DESC",  # noqa: S608
+                      [*own, *own]).fetchall()
+    return [{"source": s, "predicate": p, "target": t, "source_id": si, "target_id": ti, "at": round(at)}
+            for s, p, t, si, ti, at in rows]
+
+
+def projects() -> dict:
+    db = store.connect(create=False)
+    if db is None:
+        return {"projects": []}
+    with closing(db):
+        out = []
+        for pid, name, desc in db.execute("SELECT id, name, description FROM entities WHERE type='PROJECT'").fetchall():
+            facts = _project_facts(db, pid)
+            if facts:
+                out.append({"id": pid, "name": name, "description": desc, "facts": len(facts), "at": facts[0]["at"]})
+        out.sort(key=lambda p: -p["at"])
+        return {"projects": out}
+
+
+def project(pid: str) -> dict:
+    db = store.connect(create=False)
+    if db is None:
+        return {"facts": [], "total": 0}
+    with closing(db):
+        facts = _project_facts(db, pid)
+        return {"facts": store.enrich(db, facts[:MAX_PROJECT_FACTS]), "total": len(facts)}
+
+
+def drop_project(pid: str) -> dict:
+    """Retire every memory of one project with one timestamp, so restore can bring back exactly that drop."""
+    db = store.connect(create=False)
+    if db is None:
+        return {"retired": 0}
+    with closing(db):
+        at = time.time()
+        n = sum(db.execute("UPDATE relations SET retired=? WHERE source_id=? AND predicate=? AND target_id=?"
+                           " AND retired IS NULL", (at, f["source_id"], f["predicate"], f["target_id"])).rowcount
+                for f in _project_facts(db, pid))
+        db.commit()
+        capture._log({"event": "dropped-project", "project": pid, "retired": n, "dropAt": at})
+        return {"retired": n, "at": repr(at)}
+
+
+def restore(at: str) -> dict:
+    db = store.connect(create=False)
+    if db is None:
+        return {"restored": 0}
+    with closing(db):
+        n = db.execute("UPDATE relations SET retired=NULL WHERE retired=?", (float(at),)).rowcount
+        db.commit()
+        return {"restored": n}
 
 
 def _node(db, eid: str) -> tuple:
@@ -159,6 +239,10 @@ def main(argv=None) -> int:
     f.add_argument("source_id")
     f.add_argument("predicate")
     f.add_argument("target_id")
+    sub.add_parser("projects")
+    for name in ("project", "drop-project"):
+        sub.add_parser(name).add_argument("id")
+    sub.add_parser("restore").add_argument("at")
     lk = sub.add_parser("links")
     lk.add_argument("source_id")
     lk.add_argument("target_id")
@@ -175,6 +259,14 @@ def main(argv=None) -> int:
             out = state(args.cwd)
         elif args.cmd == "forget":
             out = forget(args.source_id, args.predicate, args.target_id)
+        elif args.cmd == "projects":
+            out = projects()
+        elif args.cmd == "project":
+            out = project(args.id)
+        elif args.cmd == "drop-project":
+            out = drop_project(args.id)
+        elif args.cmd == "restore":
+            out = restore(args.at)
         elif args.cmd == "links":
             out = links(args.source_id, args.target_id)
         else:

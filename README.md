@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-0.18.1-7F77DD">
+  <img alt="version" src="https://img.shields.io/badge/version-0.19.0-7F77DD">
   <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-1D9E75">
   <img alt="Python standard library only" src="https://img.shields.io/badge/python-stdlib%20only-378ADD">
   <img alt="offline" src="https://img.shields.io/badge/memory-stays%20on%20your%20PC-888780">
@@ -121,17 +121,23 @@ work too: arrows, `+`/`-`, `0` to fit, `/` to find, `?` for the list. A link can
 
 ## The Memory pane
 
-The pane opens beside the chat (`/graph-pane` brings it back after you close it):
+The pane opens beside the chat (`/graph-pane` brings it back after you close it). Each memory shows its name as the
+title, what it is under it, and where it sits (`Glovebox · decided · saved 4d ago`). Five tabs, keys 1 to 5:
 
-- **Used for this prompt:** the facts Claude was just given. **Forget** retires one; **Fix** lets you pick the right
-  link or tell Claude what is true.
-- **Learned recently:** what the latest capture added. **Keep**, **Drop**, or **Undo session**; **Rename** names the
+- **Now:** a search box over everything remembered, and the memories Claude was just given. **Forget** retires one;
+  **Fix** lets you pick the right link or tell Claude what is true.
+- **Review:** what the latest capture added. **Keep**, **Drop**, **Keep all** or **Undo session**; **Rename** names the
   session.
-- **Problems:** this project's open and fixed problems, and what fixed them.
-- A **search box** over everything remembered, and **Open map**.
+- **Problems:** this project's open and fixed problems, what each is, and what fixed it.
+- **Projects:** every project memory knows. **Open** one to drop single memories, or **Drop** a whole project (pressed
+  twice; **Undo** brings it back).
+- **Duplicates:** one thing saved under two names. **Merge** or **Not the same**.
 
-Clawd sits in the corner with a memory bubble that draws the recall walk. With the clawd-pet mod installed he uses that
-mod's frames, read from your install and never copied here; otherwise a stand-in.
+Clawd sits in the corner and changes with what you are doing: asleep in a nightcap before your first message, chilling
+with headphones and coffee, thinking with a memory bubble when recall finds something, a detective while you search,
+reading on Review, lifting weights on Problems, an explorer on Projects, a chef on Duplicates, and launching a rocket
+while memory is being saved. With the clawd-pet mod installed he is that mod's Clawd, read from your install and never
+copied here, wearing props drawn for this mod; otherwise a stand-in.
 
 ## Install
 
