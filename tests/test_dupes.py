@@ -81,6 +81,18 @@ class DupesTest(unittest.TestCase):
         dupes.distinct(self.db, self.decision, self.concept)
         self.assertEqual(dupes.suggest(self.db, vocab=VOCAB), [])
 
+    def test_a_file_named_by_a_shorter_path_pairs_with_its_one_full_path(self):
+        c = store.add_origin(self.db, "file", "CLAUDE.md", r"C:\mods\Memory")
+        files = ["store.py", "graph/store.py", "model.ts", "src/a/model.ts", "src/b/model.ts"]
+        store.upsert(self.db, {"nodes": [{"name": f, "type": "FILE"} for f in files],
+                               "edges": [{"source": f, "predicate": "part_of", "target": "Memory"} for f in files]}, c, VOCAB)
+        self.db.commit()
+        names = {(p["from"]["name"], p["into"]["name"]) for p in dupes.suggest(self.db, limit=20, vocab=VOCAB)
+                 if p["from"]["type"] == "FILE"}
+        self.assertEqual(names, {("store.py", "graph/store.py")})  # model.ts: two full paths, so which one is unknown
+        out = dupes.merge(self.db, store.entity_id("FILE", "store.py"), store.entity_id("FILE", "graph/store.py"), VOCAB)
+        self.assertEqual(out["into"], "graph/store.py")
+
     def test_two_linked_by_a_reason_are_never_suggested(self):
         names = {(p["from"]["name"], p["into"]["name"]) for p in dupes.suggest(self.db, limit=20, vocab=VOCAB)}
         self.assertNotIn(("Python startup", "Warm recall process"), names)

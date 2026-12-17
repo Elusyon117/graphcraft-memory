@@ -26,7 +26,8 @@ import terms  # noqa: E402
 THRESHOLD = 0.4
 SAME_KIND_THRESHOLD = 0.6  # two tools or two projects need more in common: their names are usually exact
 COMMON_WORD = 40          # a word on more nodes than this does not make two of them candidates
-NEVER = {"FILE"}          # file names are exact; two different ones are two files
+NEVER = {"FILE"}          # files are paired by path (_file_pairs), never by words: two .py files share many
+FILE_SCORE = 0.9
 # Two things linked like this are two things, not one said twice.
 DISTINCT_LINKS = {"because", "fixed_by", "decided", "blocked_by", "conflicts_with", "wins_over", "overrides", "patches",
                   "depends_on", "works_on", "uses", "prefers", "avoids", "crashed_with", "failed_because", "tried"}
@@ -130,8 +131,31 @@ def suggest(db, limit: int = 5, vocab: dict | None = None) -> list:
             if not _fits(db, drop, keep, vec[keep][1], vocab):
                 out.append({"score": round(score, 2), "from": _node(vec, drop, count), "into": _node(vec, keep, count)})
                 break
+    out += _file_pairs(db, live, links, dismissed, count)
     out.sort(key=lambda x: -x["score"])
     return out[:limit]
+
+
+def _parts(name: str) -> list:
+    return [x for x in name.replace("\\", "/").lower().split("/") if x and x != "."]
+
+
+def _file_pairs(db, live, links, dismissed, count) -> list:
+    """One file named two ways across docs: "store.py" and "graph/store.py". A shorter path pairs with the one longer
+    path that ends with it; when several do (two model.ts in two folders), it is left alone: which one is unknown."""
+    files = [(i, n) for i, n in db.execute("SELECT id, name FROM entities WHERE type='FILE'") if i in live]
+    vec = {i: (n, "FILE") for i, n in files}
+    out = []
+    for a, na in files:
+        pa = _parts(na)
+        longer = [(b, nb) for b, nb in files if b != a and len(_parts(nb)) > len(pa) and _parts(nb)[-len(pa):] == pa]
+        if len(pa) == 0 or len(longer) != 1:
+            continue
+        b = longer[0][0]
+        if frozenset((a, b)) in dismissed or links.get(frozenset((a, b)), set()) & DISTINCT_LINKS:
+            continue
+        out.append({"score": FILE_SCORE, "from": _node(vec, a, count), "into": _node(vec, b, count)})  # keep the full path
+    return out
 
 
 def _node(vec, eid, count) -> dict:
