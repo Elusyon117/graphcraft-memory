@@ -91,7 +91,7 @@ The full design is in [docs/DESIGN.md](docs/DESIGN.md).
 <img src="docs/images/map-structured.png#gh-light-mode-only" alt="Structured map: a column per kind of thing, a band per project, Tidepool's links lit">
 <img src="docs/images/map-structured-dark.png#gh-dark-mode-only" alt="Structured map: a column per kind of thing, a band per project, Tidepool's links lit">
 
-**Structured** puts each kind of thing in its own column and each project in its own band (click a band to fold it).
+**Structured** puts each kind of thing in its own column and each project in its own band (click a band to fold it). Each node is a card with a bar in its kind's color; a project's band and card carry its tag in the tag's color, and links are colored by kind (reasons purple, trouble orange, likes pink). Links to you and between projects show when you hover or pick a node. The view stays on the data: the columns always fill the width and scrolling stops at the first and last band. Clawd sits by the title: exploring, thinking about the node you picked, a detective while you search, reading on the Timeline.
 Hover a node to light its links, click it for its facts and where they came from.
 
 <table>

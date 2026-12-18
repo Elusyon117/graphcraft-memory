@@ -109,6 +109,19 @@ class ViewTest(unittest.TestCase):
         self.assertEqual(html.count("</script>"), 2)  # the data block and the app script, nothing more
         self.assertIn("</script><script>alert(1)</script>", [n["name"] for n in embedded(html)["nodes"]])
 
+    def test_project_tags_and_clawd_reach_the_map(self):
+        import pane
+        with closing(store.connect()) as db:
+            store.upsert(db, {"nodes": [{"name": "Campfires", "type": "PROJECT"}, {"name": "Linked layer", "type": "DECISION"}],
+                              "edges": [{"source": "Campfires", "predicate": "decided", "target": "Linked layer"}]},
+                         store.add_origin(db, "session", "s-2", r"C:\mods\Campfires"), VOCAB)
+        pid = store.entity_id("PROJECT", "Campfires")
+        pane.set_tag(pid, "Mods", "#4A90D9")
+        data = embedded(self.build()[1])
+        self.assertEqual(data["tags"], {r"C:\mods\Campfires": {"tag": "Mods", "color": "#4A90D9"}})  # the project's band
+        self.assertEqual(next(n for n in data["nodes"] if n["id"] == pid)["tag"], "Mods")  # its card
+        self.assertTrue(data["clawd"]["lit"]["svg"].startswith("<svg"))  # the stand-in when the pet mod is not installed
+
     def test_empty_or_missing_graph_still_builds(self):
         os.environ["GRAPHCRAFT_DB"] = str(Path(self.tmp.name) / "none" / "graph.db")
         out, html = self.build()

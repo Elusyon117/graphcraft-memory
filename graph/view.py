@@ -16,6 +16,7 @@ from contextlib import closing
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import recall  # noqa: E402
 import store  # noqa: E402
 
 TEMPLATE = Path(__file__).resolve().parent / "view.html"
@@ -37,6 +38,17 @@ def export(db) -> dict:
     for n in nodes:
         n["aliases"] = aliases.get(n["id"], [])
     projects = sorted({e["project"] for e in edges if e["project"]})
+    # The person's project tags (tags.json, by PROJECT node): on those nodes, and on each project folder's band.
+    labels = store.project_tags()
+    for n in nodes:
+        label = labels.get(n["id"]) if n["type"] == "PROJECT" else None
+        if label:
+            n["tag"], n["color"] = label.get("tag", ""), label.get("color", "")
+    tags = {}
+    for path in projects:
+        label = next((labels[i] for i in sorted(recall.project_seed(db, path)) if i in labels), None)
+        if label:
+            tags[path] = {"tag": label.get("tag", ""), "color": label.get("color", "")}
     # For the timeline: every source in the order it first wrote, and the facts retired since (kept apart from
     # "edges", so the map never draws them).
     sources = [{"kind": k, "ref": r, "project": p, "at": round(at), "facts": n, "retired": m,
@@ -51,7 +63,16 @@ def export(db) -> dict:
                    "SELECT r.source_id, r.target_id, r.predicate, o.kind, o.ref, o.project, r.created, r.retired"
                    " FROM relations r JOIN origins o ON o.id = r.origin_id WHERE r.retired IS NOT NULL")]
     return {"generated": round(time.time()), "db": str(store.db_path()), "nodes": nodes, "edges": edges,
-            "projects": projects, "sources": sources, "retired": retired}
+            "projects": projects, "tags": tags, "sources": sources, "retired": retired}
+
+
+def clawd_art() -> dict | None:
+    """Clawd for the map's corner (graph/clawd.py), or None: the map works without him."""
+    try:
+        import clawd
+        return clawd.build()
+    except Exception:  # noqa: BLE001 - a missing pet or bad frame must not stop the map
+        return None
 
 
 def render(data: dict) -> str:
@@ -69,6 +90,7 @@ def build(out: str = "", project: str = "", open_it: bool = False) -> dict:
         with closing(db):
             data = export(db)
     data["startProject"] = project
+    data["clawd"] = clawd_art()
     data["layout"] = store.settings()["mapLayout"]  # the user's default: structured or free
     path = Path(out) if out else store.db_path().parent / "view" / "graph.html"
     path.parent.mkdir(parents=True, exist_ok=True)
