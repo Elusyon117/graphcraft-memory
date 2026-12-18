@@ -89,6 +89,22 @@ class OwnersTest(unittest.TestCase):
         store.choose_project(self.db, pid("newmods"), "")  # taken out again
         self.assertEqual(self.owner("DECISION", "Dragon spawns"), "newmods")
 
+    def test_open_folder_only_a_projects_own(self):
+        import pane
+        P = lambda n: {"name": n, "type": "PROJECT"}  # noqa: E731
+        self.say(self.memory, [P("memory"), P("Campfires")], [{"source": "memory", "predicate": "uses", "target": "Campfires"}], "s-1")
+        opened = []
+        real, pane.os.startfile = getattr(pane.os, "startfile", None), opened.append  # nothing really opens in a test
+        try:
+            if sys.platform == "win32":
+                self.assertEqual(pane.open_folder(store.entity_id("PROJECT", "memory"))["opened"], str(self.memory))
+                self.assertEqual(opened, [str(self.memory)])
+            self.assertIn("error", pane.open_folder(store.entity_id("PROJECT", "Campfires")))  # no folder known
+            self.assertIn("error", pane.open_folder("C:/Windows"))  # a path is not a project
+        finally:
+            if real:
+                pane.os.startfile = real
+
     def test_folders(self):
         P = lambda n: {"name": n, "type": "PROJECT"}  # noqa: E731
         self.say(self.memory, [P("memory"), P("zonecraft"), P("Campfires")],

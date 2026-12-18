@@ -1356,6 +1356,10 @@ export const register: Register = (on, options) => {
               )}
               <Box flexDirection="row" columnGap="xs" flexWrap="wrap">
                 <Button key={`popen:${pr.id}`} label="Memories" variant="secondary" onPress={() => void openProject($, pr)} />
+                {pr.folderHere && <Button key={`pfolder:${pr.id}`} label="Open folder" variant="secondary"
+                  onPress={() => void runPy($, 'pane.py', ['open-folder', pr.id], CAPTURE_TIMEOUT_MS).then(out => {
+                    if (typeof out?.error === 'string') $.ui.toast(`Could not open the folder: ${out.error}`)
+                  })} />}
                 <Button key={`ptag:${pr.id}`} label={shown === `tag:pr:${pr.id}` ? 'Done' : pr.tag ? 'Edit tag' : 'Add tag'} variant="secondary"
                   onPress={() => void update($, expanded, x => (x === `tag:pr:${pr.id}` ? `pr:${pr.id}` : `tag:pr:${pr.id}`))} />
                 {pr.tag && <Button key={`puntag:${pr.id}`} label="Remove tag" variant="secondary" onPress={() => void setTag($, pr, '', '')} />}

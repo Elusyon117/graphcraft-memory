@@ -199,7 +199,7 @@ it (`# Gaming · fix the courier nest`). Five tabs, keys 1 to 5:
   (or "not on this PC"); open one to see what it is. A memory belongs to the one project it is linked to, else to the
   project whose folder it was learned in, else to no project; the map and Obsidian use the same rule, so all three agree.
   You decide when it is wrong: **Part of** puts a whole project inside another (newmods in Minecraft), listed as
-  "Includes" with **Take out**; every memory row has a **Project** choice ("memory decides" undoes it). Your choices
+  "Includes" with **Take out**; **Open folder** shows a project's folder in your file manager; every memory row has a **Project** choice ("memory decides" undoes it). Your choices
   are saved as facts, so they sync to your other PC, and Obsidian is rewritten to match. **Add tag** gives it a tag and a
   color (kept in `tags.json` beside the graph), **Memories** lists its memories to drop single ones, **Drop** drops the
   whole project (pressed twice; **Undo** brings it back).
