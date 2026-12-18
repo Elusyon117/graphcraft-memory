@@ -240,7 +240,8 @@ function homeBands() {
   edges.forEach(e => e.origins.forEach(o => [e.a, e.b].forEach(n => {
     if (!projs.has(n.id)) projs.set(n.id, new Set()); if (o.project) projs.get(n.id).add(o.project); })));
   nodes.forEach(n => { const ps = [...(projs.get(n.id) || [])];
-    n.band = n.type === 'PERSON' ? SHARED : ps.length === 1 ? ps[0] : ps.length ? SHARED : (n.scope && n.scope !== 'global' ? n.scope : SHARED); });
+    n.band = n.type === 'PERSON' ? SHARED : ps.length === 1 ? ps[0] : ps.length ? SHARED : (n.scope && n.scope !== 'global' ? n.scope : SHARED);
+    if (n.root && DATA.projects.includes(n.root)) n.band = n.root; });  // a file sits in the folder it really is in
   const count = new Map(); nodes.forEach(n => count.set(n.band, (count.get(n.band) || 0) + 1));
   bands = [...count.keys()].sort((a, b) => (a === SHARED ? -1 : b === SHARED ? 1 : count.get(b) - count.get(a) || base(a).localeCompare(base(b))))
     .map(key => ({key, name: key === SHARED ? 'Shared across projects' : base(key), size: count.get(key), y0: 0, y1: 0,
@@ -374,8 +375,12 @@ function card(n, g) {
   const lines = wrap(n.name, 28), h = 14 + 16 * (lines.length + (n.tag ? 1 : 0)), x = -CARD_W / 2, y = -h / 2;
   n.cardH = h; n.ex = CARD_W / 2;
   n.dot = el('rect', {x, y, width: CARD_W, height: h, rx: 8, fill: 'var(--card)', stroke: 'var(--border2)', 'stroke-width': 1}, g);
+  const gone = n.status === 'gone';  // a deleted file: faded and struck through, kept as history
+  if (gone) g.setAttribute('opacity', .45);
   el('rect', {x, y, width: 5, height: h, rx: 2.5, fill: n.fixed ? '#57AB5A' : colorOf(n.type)}, g);
-  lines.forEach((ln, i) => { const t = el('text', {x: x + 14, y: y + 20 + i * 16, 'font-size': 13, 'font-weight': BIG.has(n.type) ? 600 : 400, fill: 'var(--text)'}, g); t.textContent = ln; });
+  lines.forEach((ln, i) => { const t = el('text', {x: x + 14, y: y + 20 + i * 16, 'font-size': 13, 'font-weight': BIG.has(n.type) ? 600 : 400, fill: 'var(--text)',
+    'text-decoration': gone ? 'line-through' : ''}, g); t.textContent = ln; });
+  if (gone) { const t = el('text', {x: -x - 10, y: y + 20, 'font-size': 11, fill: 'var(--muted)', 'text-anchor': 'end'}, g); t.textContent = 'gone'; }
   if (n.tag) { const t = el('text', {x: x + 14, y: y + 20 + lines.length * 16, 'font-size': 11.5, 'font-weight': 600, fill: n.color || 'var(--accent)'}, g); t.textContent = '# ' + n.tag; }
   if (n.fixed) { const t = el('text', {x: -x - 10, y: y + 20, 'font-size': 11, fill: '#57AB5A', 'text-anchor': 'end'}, g); t.textContent = '✓ fixed'; }
   const title = el('title', {}, g); title.textContent = n.name + (n.description ? '\n' + n.description : '');
@@ -518,7 +523,7 @@ function side() {
   const n = byId.get(focus);
   const head = document.createElement('div'); head.className = 'muted';
   const dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = colorOf(n.type); dot.style.marginRight = '6px';
-  head.append(dot, n.type.toLowerCase() + (n.fixed ? ' · fixed' : '') + (n.scope && n.scope !== 'global' ? ' · ' + base(n.scope) : ' · global'));
+  head.append(dot, n.type.toLowerCase() + (n.fixed ? ' · fixed' : '') + (n.status && n.status !== 'live' ? ' · ' + n.status : '') + (n.scope && n.scope !== 'global' ? ' · ' + base(n.scope) : ' · global'));
   const h = document.createElement('h2'); h.textContent = n.name;
   if (n.tag) { const t = document.createElement('span'); t.textContent = '  # ' + n.tag; t.style.cssText = `color:${n.color};font-size:13px`; h.appendChild(t); }
   box.append(head, h);
@@ -619,6 +624,7 @@ function minZoom() { const r = svg.getBoundingClientRect(), b = bounds(), wide =
   return mode === 'struct' ? Math.min(1, wide) : Math.max(0.15, Math.min(1, wide, r.height / (b.y1 - b.y0))); }
 function clampView() {
   const r = svg.getBoundingClientRect(); if (!r.width || !nodes.length) return;
+  if (mode === 'struct' && view.k < minZoom()) view.k = minZoom();  // a wider window: the columns fill it again
   const b = bounds(), top = mode === 'struct' ? TOP : 0, k = view.k, w = (b.x1 - b.x0) * k, h = (b.y1 - b.y0) * k;
   view.x = w <= r.width ? (r.width - w) / 2 - b.x0 * k : Math.min(-b.x0 * k, Math.max(r.width - b.x1 * k, view.x));
   view.y = h <= r.height - top ? (mode === 'struct' ? top : (r.height - h) / 2) - b.y0 * k

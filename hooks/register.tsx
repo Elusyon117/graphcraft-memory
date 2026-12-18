@@ -522,7 +522,22 @@ const dupeKey = (p: DupePair) => `${p.from.id}|${p.into.id}`
 async function loadDupes($: Engine): Promise<void> {
   const out = await runPy($, 'dupes.py', ['suggest', '--limit', '10'], CAPTURE_TIMEOUT_MS)
   if (!Array.isArray(out?.pairs)) return
-  await update($, dupes, d => ({ pairs: out.pairs as DupePair[], last: d?.last ?? null }))
+  const located = await runPy($, 'locate.py', ['list'], CAPTURE_TIMEOUT_MS)
+  const notFiles = (Array.isArray(located?.files) ? (located.files as { id: string; name: string; status: string }[]) : [])
+    .filter(f => f.status === 'notfile').map(f => ({ id: f.id, name: f.name }))
+  await update($, dupes, d => ({ pairs: out.pairs as DupePair[], last: d?.last ?? null, notFiles }))
+}
+
+/** "Not a file": re-type it (locate.py retype, a merge Undo can take back), or keep it a file for good. */
+async function retypeFile($: Engine, f: { id: string; name: string }, to: 'CONCEPT' | 'ASSET' | 'FILE'): Promise<void> {
+  const out = await runPy($, 'locate.py', to === 'FILE' ? ['keep', f.id] : ['retype', f.id, to], CAPTURE_TIMEOUT_MS)
+  if (!out || typeof out.error === 'string') return void $.ui.toast(`memory: not changed (${String(out?.error ?? 'no answer')})`)
+  if (to !== 'FILE') {
+    const text = `"${f.name}" is now ${to === 'ASSET' ? 'an asset' : 'a concept'}.`
+    await update($, dupes, d => (d ? { ...d, last: { merge: Number(out.merge), text } } : d))
+  }
+  await update($, dupes, d => (d ? { ...d, notFiles: (d.notFiles ?? []).filter(x => x.id !== f.id) } : d))
+  await refreshView($)
 }
 
 /** Joins one pair the way dupes.py suggested; the reply line for the person. */
@@ -799,6 +814,20 @@ export const register: Register = (on, options) => {
           await refreshView($)
         }
       }
+      // Where each remembered file really is (graph/locate.py): moved, gone, or under another project.
+      if (isLearningDocs) {
+        const located = await runPy($, 'locate.py', ['run'], CAPTURE_TIMEOUT_MS)
+        const parts = [
+          Number(located?.refiled ?? 0) > 0 ? `${plural(Number(located?.refiled), 'file')} filed under the right project` : '',
+          Number(located?.moved ?? 0) > 0 ? `${plural(Number(located?.moved), 'file')} moved` : '',
+          Number(located?.gone ?? 0) > 0 && Number(located?.retired ?? 0) > 0 ? `${plural(Number(located?.gone), 'file')} gone` : '',
+        ].filter(Boolean)
+        for (const c of Array.isArray(located?.changes) ? (located.changes as string[]) : []) $.ui.log(`graphcraft-memory: files: ${c}`, { to: 'debug' })
+        if (parts.length > 0) {
+          $.ui.toast(`memory: ${parts.join(', ')}`)
+          await refreshView($)
+        }
+      }
       // One thing saved twice under different types splits its facts: join them (graph/store.py merge_duplicates).
       const merged = await runPy($, 'store.py', ['merge'], CAPTURE_TIMEOUT_MS)
       if (Array.isArray(merged?.merged) && merged.merged.length > 0)
@@ -980,7 +1009,8 @@ export const register: Register = (on, options) => {
       const hidden = u ? usedFacts.length - SHOW_USED + u.more : 0
       const open = v?.problems.filter(p => !p.fixed).length ?? 0
       const toReview = learned?.facts.length ?? 0
-      const pairs = dup?.pairs.length ?? 0
+      const notFiles = dup?.notFiles ?? []
+      const pairs = (dup?.pairs.length ?? 0) + notFiles.length
 
       // Clawd's mode follows what the pane is showing.
       const mode =
@@ -1167,7 +1197,7 @@ export const register: Register = (on, options) => {
             </Box>)),
       }
 
-      const duplicatesTab: TabBody = !dup || (pairs === 0 && !dup.last) ? only(empty('No likely duplicates.')) : {
+      const duplicatesTab: TabBody = !dup || (pairs === 0 && !dup.last) ? only(empty('No likely duplicates, and every file is a file.')) : {
         head: (
           <Box flexDirection="column" rowGap="xs">
             {dup.last && (
@@ -1177,7 +1207,7 @@ export const register: Register = (on, options) => {
                   onPress={() => void undoMerge($, String(dup.last!.merge)).then(t => $.ui.toast(`memory: ${t}`))} />
               </Box>
             )}
-            {pairs > 0 && note('One thing saved under two names? Merge keeps every memory and its source.')}
+            {dup.pairs.length > 0 && note('One thing saved under two names? Merge keeps every memory and its source.')}
           </Box>
         ),
         rows: [
@@ -1195,7 +1225,19 @@ export const register: Register = (on, options) => {
               </Box>
             </Box>
           )),
-          pairs > SHOW_DUPES ? <Box key="dupes-more">{note(`+${pairs - SHOW_DUPES} more · /graph-merge lists them all`)}</Box> : null,
+          dup.pairs.length > SHOW_DUPES ? <Box key="dupes-more">{note(`+${dup.pairs.length - SHOW_DUPES} more · /graph-merge lists them all`)}</Box> : null,
+          notFiles.length > 0 ? <Box key="nf-head" paddingTop="sm">{heading('Not files?', plural(notFiles.length, 'name'))}</Box> : null,
+          notFiles.length > 0 ? <Box key="nf-note">{note('Saved as files, but no file has these names. Say what each one is.')}</Box> : null,
+          ...notFiles.map(f => (
+            <Box key={`nf:${f.id}`} flexDirection="row" justifyContent="space-between" alignItems="center" columnGap="md" paddingY="xs">
+              <Text weight="semibold" wrap="wrap">{f.name}</Text>
+              <Box flexDirection="row" columnGap="xs" flexShrink={0}>
+                <Button key={`nf-asset:${f.id}`} label="Asset" variant="secondary" onPress={() => void retypeFile($, f, 'ASSET')} />
+                <Button key={`nf-concept:${f.id}`} label="Concept" variant="secondary" onPress={() => void retypeFile($, f, 'CONCEPT')} />
+                <Button key={`nf-file:${f.id}`} label="It is a file" variant="secondary" onPress={() => void retypeFile($, f, 'FILE')} />
+              </Box>
+            </Box>
+          )),
         ].filter(Boolean),
       }
 

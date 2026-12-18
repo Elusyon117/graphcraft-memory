@@ -37,6 +37,12 @@ def export(db) -> dict:
         aliases.setdefault(eid, []).append(alias)
     for n in nodes:
         n["aliases"] = aliases.get(n["id"], [])
+    # Where each file really is on this PC (graph/locate.py), when it has been checked.
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='file_locations'").fetchone():
+        where = {i: (st, root) for i, st, root in db.execute("SELECT entity_id, status, root FROM file_locations")}
+        for n in nodes:
+            if n["id"] in where:
+                n["status"], n["root"] = where[n["id"]]
     projects = sorted({e["project"] for e in edges if e["project"]})
     # The person's project tags (tags.json, by PROJECT node): on those nodes, and on each project folder's band.
     labels = store.project_tags()

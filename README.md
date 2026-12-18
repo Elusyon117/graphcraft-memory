@@ -136,7 +136,12 @@ it (`# Gaming · fix the courier nest`). Five tabs, keys 1 to 5:
 - **Projects:** every project memory knows, as a list; open one to see what it is. **Add tag** gives it a tag and a
   color (kept in `tags.json` beside the graph), **Memories** lists its memories to drop single ones, **Drop** drops the
   whole project (pressed twice; **Undo** brings it back).
-- **Duplicates:** one thing saved under two names. **Merge** or **Not the same**.
+- **Duplicates:** one thing saved under two names. **Merge** or **Not the same**. Below them, **Not files?**: things
+  saved as files that no file matches (a ship model, an image set), to re-type as **Asset** or **Concept**.
+
+At each session start memory also checks where every remembered file is: a moved file keeps its new path, a deleted
+one's outline is retired (and comes back if the file does), and a file filed under the wrong project moves to the
+right one. A file it cannot find for sure is left alone.
 
 Clawd sits left of the title and changes with what you are doing: asleep in a nightcap before your first message, chilling
 with headphones and coffee, thinking with a memory bubble when recall finds something, a detective while you search,

@@ -32,7 +32,8 @@ export type Fixing = { key: string; links: { value: string; label: string }[] }
 export type DupeNode = { id: string; name: string; type: string; facts: number }
 export type DupePair = { score: number; from: DupeNode; into: DupeNode }
 /** The pane's Duplicates section: the pairs to review, and the last merge (for Undo). */
-export type Dupes = { pairs: DupePair[]; last: { merge: number; text: string } | null }
+/** notFiles: FILE nodes graph/locate.py found no file for and whose names have no extension, to re-type. */
+export type Dupes = { pairs: DupePair[]; last: { merge: number; text: string } | null; notFiles?: { id: string; name: string }[] }
 
 /** graph/clawd.py svg: Clawd from the clawd-pet mod's frames, when that mod is installed. */
 export type ClawdArt = { svg: string; width: number; height: number; alt?: string }

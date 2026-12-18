@@ -150,6 +150,23 @@ So a later session knows which file holds what without re-reading the code to fi
 - Not seen: files read through Bash (`cat`, `grep`), and what the session learned about a file beyond its outline
   (that stays with capture).
 
+### 7. File locations (`graph/locate.py`)
+Memory must not be wrong about files: a deleted file's outline would still be recalled, and a session started in one
+folder files what it touched in another under the first. At session start (after worked files, setting `learnDocs`),
+by code, every FILE node in a live fact is looked for:
+- First where memory last saw it (its outline's path, or the path found last time), then by the end of its path
+  (`store.py` matches `graph/store.py`) in the folders its sessions ran in, then in every project folder memory knows.
+  Folders are walked once per run, 40,000 files each and 12 s in all; `.git`, `node_modules` and build folders skipped.
+- States, kept per PC in table `file_locations` (paths differ between PCs, so it is not synced): **live**; **moved**
+  (no longer where it was, found once elsewhere: the new path is kept); **gone** (it had a path, it is not there, and
+  every folder it could be in was searched whole: its outline's facts are retired with one timestamp, which
+  `pane.py restore` brings back, and files.py learns it again if it returns); **notfile** (no extension, nothing on
+  disk by that name: the pane's Duplicates tab offers Asset, Concept or It is a file; a re-type is a dupes merge, so
+  Undo works); **unknown** (not found, but nothing is proved: its folder is not on this PC, the walk was cut short,
+  several files match, or it was only named in a conversation and may live anywhere, like `~/.claude/settings.json`).
+- A file found only under another project than the one its facts name is filed there: a `part_of` link to that
+  project (origin kind `locate`), and its `part_of` links to the wrong project retired. The map puts it in that band.
+
 ## Settings (the user's tuning)
 
 The mod's settings (`.claude-plugin/plugin.json` `userConfig`) are written by the hook at session start to

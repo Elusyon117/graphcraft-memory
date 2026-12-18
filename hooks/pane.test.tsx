@@ -89,6 +89,9 @@ function engine(on: Parameters<Parameters<typeof test>[1]>[1], calls: string[][]
     const argv = e.argv.join(' ')
     const out = argv.includes('--version') ? '' : argv.includes('recall.py') ? RECALL
       : argv.includes('clawd.py') ? CLAWD
+      : argv.includes('locate.py list') ? { files: [{ id: 'f9', name: 'M80 hull model', status: 'notfile' }, { id: 'f1', name: 'store.py', status: 'live' }] }
+      : argv.includes('locate.py retype') ? { merged: 'M80 hull model', into: 'M80 hull model', facts: 2, merge: 8 }
+      : argv.includes('locate.py run') ? { checked: 3, live: 2, moved: 0, gone: 0, notfile: 1, unknown: 0, retired: 0, refiled: 2, changes: [] }
       : argv.includes('tools.py vocab') ? VOCAB
       : argv.includes('tools.py search') ? { facts: 1, text: 'Memory facts linked to it: Campfires --[decided]--> Linked anim layer', triples: [FACT] }
       : argv.includes('pane.py links') ? { links: [{ value: 'decided', label: 'Campfires decided Linked anim layer' }, { value: 'avoids', label: 'Campfires avoids Linked anim layer' }] }
@@ -600,4 +603,22 @@ test("the session's first prompt is titled after its project's tag, and only the
   expect(first.sessionTitle).toBe('# Mods · fix the sit crash')
   const second = await $.classic.UserPromptSubmit({ prompt: 'and the bedroll', session_id: 's-9' } as never)
   expect(second.sessionTitle).toBeUndefined()
+})
+
+test('session start files remembered files under their project; Not files? re-types one', { options: { capture: false } }, async ($, on) => {
+  const calls: string[][] = []
+  engine(on, calls)
+  await $.session.start({ cwd: 'C:/mods/Campfires', surface: 'desktop', isInteractive: true })
+  await new Promise(done => setTimeout(done, 20))
+  expect(calls.some(c => c.join(' ').includes('locate.py run'))).toBe(true)
+  expect(calls.some(c => c[0] === 'toast' && c[1].includes('2 files filed under the right project'))).toBe(true)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'tab:duplicates' })
+  expect((await ui.find({ type: 'Text', text: /^M80 hull model$/ }))?.text).toBeTruthy()
+  await ui.press({ key: 'nf-asset:f9' })
+  expect(calls.find(c => c.join(' ').includes('locate.py retype'))?.slice(-3)).toEqual(['retype', 'f9', 'ASSET'])
+  expect(await ui.find({ key: 'nf-asset:f9' })).toBeFalsy()
+  expect((await ui.find({ type: 'Text', text: /"M80 hull model" is now an asset/ }))?.text).toBeTruthy()
+  await ui.press({ key: 'tab:now' })
+  await ui.unmount()
 })
