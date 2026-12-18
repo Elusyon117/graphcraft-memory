@@ -198,6 +198,21 @@ until set), after a capture that saved facts and at the end of session start. Cl
   Origin project `""`: a personal note may be about anything, so recall ranks its facts like global ones.
   A note of theirs named like a generated one makes that `[[link]]` ambiguous in Obsidian.
 
+### 10. Graph compact (`graph/resume.py`, setting `graphCompact`)
+Replaces auto-compact with a handoff at a turn boundary. In the hook, module variables (they survive `/clear`):
+- **Trigger:** `turn.complete` of the main conversation with `session.usage().context.tokens` at or past
+  `graphCompactAt`; a seeded session's limit is at least its own first measure + 40k. **Safety net:** `session.compact`
+  with trigger `auto` is skipped and the handoff starts there, and the next `turn.step` ends the reply.
+- **Handoff:** capture's job queued and drained (facts first, so the fresh session recalls them); a job file with the
+  text turns and the files edited goes to `resume.py prepare` (first request + newest 120k characters), one call to the
+  extraction model, `resume.py save` assembles `<data>/resume/<session>.md` (the model's sections, else the last
+  request quoted; edited files; `git status`); then `/clear`, and at `classic.SessionStart` source `clear` a seed
+  prompt `[graph compact] ... Read the resume note at <path>`. Recall adds the project brief to it as to any first
+  message.
+- **Guards:** once per session (`compacted:<session>` in the store); at most 2 in a row without a message of the
+  person's; off while `CLAUDE_CODE_PLUGIN_DIRS` names auto-handoff (one toast says why). Any failure leaves the
+  session going as it is.
+
 ## Settings (the user's tuning)
 
 The mod's settings (`.claude-plugin/plugin.json` `userConfig`) are written by the hook at session start to

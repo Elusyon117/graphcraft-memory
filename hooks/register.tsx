@@ -149,6 +149,21 @@ let python: readonly string[] | null | undefined
 // One extraction pass at a time in this process (claims in Python keep two sessions apart).
 let draining = false
 
+// Graph compact (graph/resume.py): past the limit, wait for the reply to end, save to memory, write a resume note,
+// /clear, and seed the fresh session with it. Module variables, because they must survive /clear.
+const COMPACT_HEADROOM = 40000 // a fresh session hands off no sooner than this past its own starting size
+const COMPACT_MAX_IN_ROW = 2 // handoffs with no message from the person in between, then it waits for one
+const SEED_PREFIX = '[graph compact]'
+let compacting = false
+let compactPending: { from: string; note: string; tokens: number } | undefined
+let compactSeeded: string | undefined
+let compactFloor: number | undefined
+let compactInRow = 0
+let compactStopTurn = false
+let compactWarned = false
+const kTokens = (n: number) => `${Math.round(n / 1000)}k`
+let compactCfg = { isOn: false, at: 450000, isCapturing: true, model: 'haiku' }
+
 const slash = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '')
 const parent = (p: string) => slash(p).replace(/\/[^/]*$/, '')
 const plural = (n: number, word: string) => `${n} ${n === 1 ? word : word.endsWith('y') ? `${word.slice(0, -1)}ies` : `${word}s`}`
@@ -659,6 +674,79 @@ async function tellClaude($: Engine, f: PaneFact, truth: string): Promise<void> 
   })
 }
 
+const limitFor = (sid: string) => sid === compactSeeded && compactFloor !== undefined ? Math.max(compactCfg.at, compactFloor + COMPACT_HEADROOM) : compactCfg.at
+
+/** Whether a handoff may start now; says once why not when auto-handoff (another mod doing the same) is loaded. */
+async function mayCompact($: Engine, sid: string): Promise<boolean> {
+  if (!compactCfg.isOn || compacting || compactPending || compactInRow >= COMPACT_MAX_IN_ROW) return false
+  if ((await $.store.get(`compacted:${sid}`)) !== undefined) return false
+  if (String((await $.env.get('CLAUDE_CODE_PLUGIN_DIRS')) ?? '').includes('auto-handoff')) {
+    if (!compactWarned) $.ui.toast('graph compact is waiting: auto-handoff is loaded and does the same. Remove it to use graph compact.')
+    compactWarned = true
+    return false
+  }
+  return true
+}
+
+/** Save the conversation as facts, write the resume note, then /clear. Never throws: on failure the session goes on. */
+async function graphCompact($: Engine, sid: string, tokens: number, edited: readonly string[]): Promise<void> {
+  compacting = true
+  compactInRow += 1
+  await $.store.set(`compacted:${sid}`, 'started')
+  $.ui.toast(`graph compact: ${kTokens(tokens)} reached. Saving to memory, then a fresh start.`)
+  try {
+    const messages = ((await $.session.messages()) as readonly Turn[])
+      .filter(m => (m.role === 'user' || m.role === 'assistant') && m.text.trim() !== '')
+      .map(m => ({ role: m.role, text: m.text }))
+    if (compactCfg.isCapturing) {
+      await saveJob($, 'pending', 'compact', messages)
+      await drain($, compactCfg.model, 'this conversation')
+    }
+    const dir = await dataDir($)
+    const job = `${dir}/tmp/resume-${safeId(sid)}.json`
+    await $.fs.write(job, JSON.stringify({ sessionId: sid, project: await $.session.cwd(), tokens, messages, edited }))
+    const prep = await runPy($, 'resume.py', ['prepare', job], CAPTURE_TIMEOUT_MS)
+    let text = ''
+    if (typeof prep?.prompt === 'string') {
+      const reply = await $.model.complete({ model: compactCfg.model, system: String(prep.system), prompt: prep.prompt, maxTokens: 2000 })
+      if (reply.isAnswered) text = reply.text
+      else $.ui.log(`graphcraft-memory: resume note model ${reply.reason}; writing it from what code knows`, { to: 'debug' })
+    }
+    const replyFile = `${dir}/tmp/resume-${safeId(sid)}.reply.txt`
+    await $.fs.write(replyFile, text)
+    const saved = await runPy($, 'resume.py', ['save', job, replyFile], CAPTURE_TIMEOUT_MS)
+    if (typeof saved?.path !== 'string') throw new Error(String(saved?.error ?? 'no resume note'))
+    compactPending = { from: sid, note: slash(saved.path), tokens }
+    $.command.run({ command: 'clear' } as never).catch((err: unknown) => {
+      compactPending = undefined
+      $.ui.toast(`graph compact: /clear was refused, so this session goes on. The note is at ${slash(String(saved.path))}`)
+      $.ui.log(`graphcraft-memory: graph compact clear refused: ${String(err).slice(0, 200)}`, { to: 'debug' })
+    })
+  } catch (err) {
+    compactPending = undefined
+    $.ui.toast('graph compact failed, so this session goes on as it is.')
+    $.ui.log(`graphcraft-memory: graph compact: ${String(err).slice(0, 300)}`, { to: 'debug' })
+  } finally {
+    compacting = false
+  }
+}
+
+/** The usual trigger, at turn.complete: the reply has ended, so nothing is cut off mid-task. */
+async function compactCheck($: Engine, editedIn: (sid: string) => string[]): Promise<void> {
+  try {
+    const tokens = (await $.session.usage()).context.tokens
+    if (tokens === undefined) return
+    const sid = await $.session.id()
+    if (sid === compactSeeded && compactFloor === undefined) {
+      compactFloor = tokens // the fresh session's own starting size
+      return
+    }
+    if (tokens >= limitFor(sid) && await mayCompact($, sid)) void graphCompact($, sid, tokens, editedIn(sid))
+  } catch (err) {
+    $.ui.log(`graphcraft-memory: graph compact check: ${String(err).slice(0, 200)}`, { to: 'debug' })
+  }
+}
+
 export const register: Register = (on, options) => {
   const model = typeof options.extractModel === 'string' && options.extractModel ? options.extractModel : 'haiku'
   const isCapturing = options.capture !== false
@@ -678,7 +766,18 @@ export const register: Register = (on, options) => {
   // Per session: the files read and edited (graph/files.py learns their outlines at the next session start).
   const worked = new Map<string, Map<string, 'read' | 'edit'>>()
 
+  // ---- Graph compact: replaces the engine's auto-compact when the setting is on (functions above register).
+  compactCfg = {
+    isOn: options.graphCompact === true,
+    at: typeof options.graphCompactAt === 'number' ? Math.max(20000, Math.round(options.graphCompactAt)) : 450000,
+    isCapturing, model,
+  }
+  const isGraphCompact = compactCfg.isOn
+  const editedIn = (sid: string) => [...(worked.get(sid) ?? new Map<string, string>())].filter(([, how]) => how === 'edit').map(([f]) => f)
+
+
   on('prompt.submit', async ($, e, next) => {
+    if (!e.text.startsWith(SEED_PREFIX)) compactInRow = 0 // a message of the person's: graph compact may hand off again
     if (e.command || e.isMeta || !e.text.trim()) return next(e)
     const py = await findPython($)
     if (!py) return next(e)
@@ -1463,10 +1562,49 @@ export const register: Register = (on, options) => {
         }
       })()
     }
+    if (isGraphCompact && e.agentId === undefined) await compactCheck($, editedIn)
+    return done
+  })
+
+  // The safety net: one reply ran into the engine's own auto-compact. Hand off in its place, and end the turn there.
+  on('turn.step', async function* ($, e, next) {
+    if (compactStopTurn && e.agentId === undefined && e.index > 0) {
+      compactStopTurn = false
+      yield { kind: 'text', index: 0, text: `${SEED_PREFIX} The context is full: stopping here to continue in a fresh session.` }
+      yield { kind: 'stop', stopReason: 'end_turn', usage: null }
+      return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: null }
+    }
+    return yield* next(e)
+  })
+
+  on('classic.SessionStart', async ($, e, next) => {
+    const done = await next(e)
+    if (e.source !== 'clear' || !compactPending) return done
+    const p = compactPending
+    compactPending = undefined
+    compactSeeded = await $.session.id()
+    compactFloor = undefined
+    await $.store.set(`compacted:${p.from}`, `continued:${compactSeeded}`)
+    const text = `${SEED_PREFIX} Continuing session ${p.from.slice(0, 8)}: its context reached ${kTokens(p.tokens)}, so its work was ` +
+      `saved to memory and the chat was cleared. Read the resume note at ${p.note} first, then carry on from its Next step. ` +
+      `Open your reply with the line "↪ Continued from session ${p.from.slice(0, 8)}".`
+    $.prompt.submit({ text }).catch((err: unknown) => {
+      $.ui.toast(`graph compact: the fresh session could not start by itself. Paste this to carry on: read ${p.note}`)
+      $.ui.log(`graphcraft-memory: graph compact seed refused: ${String(err).slice(0, 200)}`, { to: 'debug' })
+    })
     return done
   })
 
   on('session.compact', async ($, e, next) => {
+    if (isGraphCompact && e.trigger === 'auto' && e.agentId === undefined) {
+      if (compacting || compactPending) return { skip: 'graph compact is already handing off' }
+      const sid = await $.session.id()
+      if (await mayCompact($, sid)) {
+        compactStopTurn = true
+        void graphCompact($, sid, (await $.session.usage()).context.tokens ?? 0, editedIn(sid))
+        return { skip: 'graph compact: continuing in a fresh session instead of compacting' }
+      }
+    }
     if (e.agentId === undefined && e.trigger !== 'precompute') {
       await bumpRound($, await $.session.id())
     }

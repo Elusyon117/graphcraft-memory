@@ -47,12 +47,13 @@ const PAIR = {
   into: { id: 'n2', name: 'Warm recall process', type: 'DECISION', facts: 2 },
 }
 
-function engine(on: Parameters<Parameters<typeof test>[1]>[1], calls: string[][], kept?: Map<string, unknown>) {
+function engine(on: Parameters<Parameters<typeof test>[1]>[1], calls: string[][], kept?: Map<string, unknown>, env: Record<string, string> = {}) {
   let merged = false
   on('command.register', () => ({ value: undefined }))
   on('tool.register', (_, e) => ({ value: { tool: `mcp__graphcraft-memory__${e.name}` } }))
   on('session.id', () => ({ value: 'sess-1' }))
-  on('env.get', () => ({ value: undefined }))
+  on('env.get', (_, e) => ({ value: env[(e as { name: string }).name] }))
+  on('classic.SessionStart', () => ({}))
   on('fs.write', (_, e) => {
     calls.push(['write', e.path])
     return { value: undefined }
@@ -99,6 +100,8 @@ function engine(on: Parameters<Parameters<typeof test>[1]>[1], calls: string[][]
       : argv.includes('tools.py remember') ? { facts: 1, nodes: 2, retired: 0, dropped: ["edge 'X' (TOOL) 'about' 'Y'"] }
       : argv.includes('sync.py export') ? { exported: 'C:\\Users\\me\\Downloads\\graphcraft-memory-2026-11-19.json', nodes: 74, facts: 82, sources: 6 }
       : argv.includes('sync.py import') ? { imported: e.argv[e.argv.length - 1], backup: 'C:/x/graph.before-import.db', nodes: 3, facts: 5, sources: 1, retired: 1 }
+      : argv.includes('resume.py prepare') ? { system: 'resume system', prompt: '<conversation>' }
+      : argv.includes('resume.py save') ? { path: 'C:\\data\\resume\\sess-1.md', modelWrote: true }
       : argv.includes('docs.py scan') ? { jobs: ['C:/mods/Campfires/CLAUDE.md'], facts: 2, docs: 1, retired: 0, problems: [] }
       : argv.includes('docs.py prepare') ? { system: 'doc system', prompt: '<document>' }
       : argv.includes('docs.py apply') ? { file: 'Campfires/CLAUDE.md', facts: 3, retired: 0, dropped: [] }
@@ -621,4 +624,53 @@ test('session start files remembered files under their project; Not files? re-ty
   expect((await ui.find({ type: 'Text', text: /"M80 hull model" is now an asset/ }))?.text).toBeTruthy()
   await ui.press({ key: 'tab:now' })
   await ui.unmount()
+})
+
+test('graph compact waits for the reply to end, saves, writes the resume note, clears, and seeds the fresh session', {
+  options: { capture: false, graphCompact: true, graphCompactAt: 20000 },
+}, async ($, on) => {
+  const calls: string[][] = []
+  engine(on, calls)
+  let tokens = 10000
+  on('session.usage', () => ({ value: { context: { tokens } } as never }))
+  on('session.messages', () => ({ value: [{ role: 'user', text: 'build it' }, { role: 'assistant', text: 'on it' }] }))
+  on('model.complete', () => ({ value: { isAnswered: true, text: '## Last request\nbuild it', usage: {} } as never }))
+  on('command.run', (_, e) => {
+    calls.push(['command', String((e as { command: string }).command)])
+    return { text: '' }
+  })
+  on('turn.complete', () => ({ text: 'ok' }))
+  await $.session.start({ cwd: 'C:/mods/Campfires', surface: 'terminal', isInteractive: true })
+  const turn = async () => {
+    await $.turn.complete({ reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false, turnId: 't' } as never)
+    await new Promise(done => setTimeout(done, 30))
+  }
+  await turn()
+  expect(calls.some(c => c[0] === 'command')).toBe(false) // under the limit: nothing
+  tokens = 25000
+  await turn()
+  expect(calls.some(c => c.join(' ').includes('resume.py prepare'))).toBe(true)
+  expect(calls.some(c => c.join(' ').includes('resume.py save'))).toBe(true)
+  expect(calls.some(c => c[0] === 'command' && c[1] === 'clear')).toBe(true)
+  await $.classic.SessionStart({ source: 'clear', session_id: 'sess-2' } as never)
+  await new Promise(done => setTimeout(done, 20))
+  const seed = calls.find(c => c[0] === 'prompt' && (c[1] ?? '').startsWith('[graph compact]'))
+  expect(seed?.[1]).toContain('C:/data/resume/sess-1.md')
+})
+
+test('graph compact stays off while auto-handoff is loaded, and says so once', {
+  options: { capture: false, graphCompact: true, graphCompactAt: 20000 },
+}, async ($, on) => {
+  const calls: string[][] = []
+  engine(on, calls, undefined, { CLAUDE_CODE_PLUGIN_DIRS: 'C:/Users/me/claude-auto-handoff' })
+  on('session.usage', () => ({ value: { context: { tokens: 500000 } } as never }))
+  on('session.messages', () => ({ value: [] }))
+  on('turn.complete', () => ({ text: 'ok' }))
+  await $.session.start({ cwd: 'C:/mods/Campfires', surface: 'terminal', isInteractive: true })
+  for (const id of ['t1', 't2']) {
+    await $.turn.complete({ reason: 'answer', answer: 'ok', durationMs: 1, isAborted: false, turnId: id } as never)
+    await new Promise(done => setTimeout(done, 20))
+  }
+  expect(calls.some(c => c.join(' ').includes('resume.py'))).toBe(false)
+  expect(calls.filter(c => c[0] === 'toast' && (c[1] ?? '').includes('auto-handoff')).length).toBe(1)
 })

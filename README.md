@@ -120,6 +120,21 @@ Getting around: drag to pan, the wheel scrolls (Ctrl+wheel zooms), the corner ov
 work too: arrows, `+`/`-`, `0` to fit, `/` to find, `?` for the list. A link can open a view directly:
 `graph.html#layout=free`, `#tab=time`, `#focus=Tidepool`, `#q=upload`.
 
+## Graph compact
+
+Auto-compact summarizes a long session in place, and it can strike in the middle of a task. With **Graph compact**
+on, once the context passes its limit (450k by default) graphcraft waits until Claude's reply has ended, then:
+1. saves the conversation to memory as facts, as capture always does;
+2. has the small model write a short **resume note**: your last request and whether it is done, where the work
+   stands, the next step, and open questions, plus the files edited and `git status` from code;
+3. clears the chat and starts the fresh session with one line pointing at the note.
+
+The note holds only where you were: decisions and their reasons are in memory and come back through recall. If one
+reply runs all the way to the engine's own auto-compact, graph compact takes its place there and stops the reply. It
+hands off at most twice in a row without a message from you, and a fresh session hands off no sooner than 40k past
+its own starting size. Notes are kept in `~/.claude/graphcraft-memory/resume/`. It stays off while the auto-handoff
+mod is loaded, which does the same job.
+
 ## In Obsidian
 
 `/graph-vault <folder>` writes your memory into that folder as Obsidian notes, then again after every session that
@@ -228,6 +243,8 @@ In the mod's settings; they apply from the next session.
 | Learn from project docs (`learnDocs`) | on | Reads CLAUDE.md and docs/*.md when they change (one small model call each), `graphcraft:` front-matter in any .md (free), and the outline of code files sessions worked in (free). Off: none of these are read. |
 | Keep recall warm (`warmRecall`) | on | Off: Python starts fresh for each message (about 150 ms instead of 5). |
 | Map opens in (`mapLayout`) | Structured | Or Free. |
+| Graph compact (`graphCompact`) | off | Instead of auto-compact: past the limit below, wait for the reply to end, save to memory, write a resume note, clear, and carry on in a fresh session. |
+| Graph compact limit (`graphCompactAt`) | 450000 | Tokens of context that start graph compact once the reply in progress ends. |
 
 ## Other mods
 

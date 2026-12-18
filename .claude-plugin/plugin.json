@@ -1,6 +1,6 @@
 {
   "name": "graphcraft-memory",
-  "version": "0.28.0",
+  "version": "0.29.0",
   "description": "Knowledge-graph memory for Claude Code: facts from every session are linked into one graph per machine, and the relevant part is handed to Claude before each prompt. Other mods (like zonecraft) can feed it.",
   "author": {
     "name": "Elusyon117",
@@ -73,6 +73,18 @@
       "title": "Keep recall warm",
       "description": "Keep one small Python process running for the session so recall takes about 5 ms instead of about 150 ms. Off: Python starts fresh for each message.",
       "default": true
+    },
+    "graphCompact": {
+      "type": "boolean",
+      "title": "Graph compact",
+      "description": "Instead of auto-compact: once the context passes the limit below, wait for Claude's reply to finish, save the conversation to memory, write a short resume note, clear the chat, and continue in a fresh session from that note. Off: Claude Code's own auto-compact.",
+      "default": false
+    },
+    "graphCompactAt": {
+      "type": "number",
+      "title": "Graph compact limit (tokens)",
+      "description": "Context size that starts graph compact, once the reply in progress ends. Keep it well under the context window, so a long reply still fits.",
+      "default": 450000
     },
     "mapLayout": {
       "type": "string",
