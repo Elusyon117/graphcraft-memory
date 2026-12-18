@@ -8,7 +8,6 @@ const VIEW = 'graphcraft-brain'
 const CLOUD = 9000 // points that draw the brain
 const MAX_LABELS = 12
 const HUB = 40 // a memory with more links than this shows them only when pointed at
-const FALLBACK = '#9aa0aa'
 
 // ---- the brain shape, built by code: two folded hemispheres, a cerebellum and a stem, in a unit-ish box.
 // x: front (+) to back (-), y: up, z: left (-) to right (+).
@@ -97,10 +96,7 @@ function project(p, view) {
   return { sx: view.cx + x1 * f * view.scale, sy: view.cy - y2 * f * view.scale, depth: z2, f }
 }
 
-function hexA(hex, a) {
-  const v = parseInt((hex || FALLBACK).slice(1), 16)
-  return `rgba(${(v >> 16) & 255},${(v >> 8) & 255},${v & 255},${a})`
-}
+const white = a => `rgba(255,255,255,${a.toFixed(3)})` // black and white: brightness is the only colour
 
 // ---- the view
 class BrainView extends ItemView {
@@ -125,6 +121,7 @@ class BrainView extends ItemView {
     this.canvas = root.createEl('canvas')
     this.search = root.createEl('input', { cls: 'gcb-search', attr: { type: 'search', placeholder: 'Find a memory' } })
     this.info = root.createDiv({ cls: 'gcb-info' })
+    this.list = root.createDiv({ cls: 'gcb-projects' })
     this.cloud = brainCloud(CLOUD)
     this.rebuild()
     this.registerEvent(this.app.metadataCache.on('resolved', () => this.rebuildSoon()))
@@ -145,7 +142,6 @@ class BrainView extends ItemView {
   }
 
   rebuild() {
-    const colors = this.plugin.colors
     const byPath = new Map()
     for (const f of this.app.vault.getMarkdownFiles()) {
       const fm = this.app.metadataCache.getFileCache(f)?.frontmatter || {}
@@ -154,7 +150,6 @@ class BrainView extends ItemView {
       byPath.set(f.path, {
         path: f.path, name: f.basename, kind, deg: 0,
         project: fm.generated ? String(fm.project || 'Shared') : 'Your notes',
-        color: colors[kind] || (fm.generated ? FALLBACK : '#e8e8ea'),
       })
     }
     const links = []
@@ -172,6 +167,39 @@ class BrainView extends ItemView {
     this.neighbours = new Map(this.nodes.map(n => [n, new Set()]))
     for (const [a, b] of links) { this.neighbours.get(a).add(b); this.neighbours.get(b).add(a) }
     this.info.setText(`${this.nodes.length} memories · ${links.length} links · drag to turn · scroll to zoom`)
+    this.drawList()
+  }
+
+  /** The projects on the left, biggest first: click one to turn to its region and light it; again to let go. */
+  drawList() {
+    const counts = new Map()
+    for (const n of this.nodes) counts.set(n.project, (counts.get(n.project) || 0) + 1)
+    if (this.picked && !counts.has(this.picked)) this.picked = null
+    this.list.empty()
+    this.list.createDiv({ cls: 'gcb-projects-head', text: 'Projects' })
+    for (const [proj, count] of [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
+      const row = this.list.createEl('button', { cls: 'gcb-project' + (proj === this.picked ? ' is-on' : '') })
+      row.createSpan({ cls: 'gcb-project-name', text: proj })
+      row.createSpan({ cls: 'gcb-project-count', text: String(count) })
+      row.addEventListener('click', () => this.pickProject(proj === this.picked ? null : proj))
+    }
+  }
+
+  pickProject(proj) {
+    this.picked = proj
+    this.found = null
+    this.search.value = ''
+    if (proj) { // face the middle of its region
+      const m = this.nodes.filter(n => n.project === proj)
+      const c = ['x', 'y', 'z'].map(k => m.reduce((t, n) => t + n[k], 0) / m.length)
+      this.faceTo({ x: c[0], y: c[1], z: c[2] })
+    }
+    this.drawList()
+  }
+
+  faceTo(p) {
+    this.target = { yaw: Math.atan2(-p.x, p.z), pitch: Math.max(-1.3, Math.min(1.3, Math.atan2(p.y, Math.hypot(p.x, p.z)))) }
+    this.spin = 0
   }
 
   wire() {
@@ -209,10 +237,7 @@ class BrainView extends ItemView {
       const q = this.search.value.trim().toLowerCase()
       const n = q && (this.nodes.find(m => m.name.toLowerCase() === q) || this.nodes.find(m => m.name.toLowerCase().includes(q)))
       this.found = n || null
-      if (n) { // turn the brain so this memory faces the viewer
-        this.target = { yaw: Math.atan2(-n.x, n.z), pitch: Math.max(-1.3, Math.min(1.3, Math.atan2(n.y, Math.hypot(n.x, n.z)))) }
-        this.spin = 0
-      }
+      if (n) this.faceTo(n) // turn the brain so this memory faces the viewer
     })
   }
 
@@ -232,7 +257,7 @@ class BrainView extends ItemView {
     if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr) }
     const g = c.getContext('2d')
     g.setTransform(dpr, 0, 0, dpr, 0, 0)
-    g.fillStyle = '#05060a'
+    g.fillStyle = '#000000'
     g.fillRect(0, 0, w, h)
     const v = this.view
     v.cx = w / 2; v.cy = h / 2 + 10
@@ -246,30 +271,31 @@ class BrainView extends ItemView {
 
     for (const p of this.cloud) { // the brain: brighter toward the viewer
       const s = project(p, v), a = 0.16 + 0.7 * Math.max(0, (s.depth + 1.3) / 2.6)
-      g.fillStyle = `rgba(228,231,238,${a.toFixed(3)})`
+      g.fillStyle = white(a * 0.6) // dimmer than the memories, so they stand out
       g.fillRect(s.sx, s.sy, 1.4 * s.f, 1.4 * s.f)
     }
     for (const n of this.nodes) n.s = project(n, v)
 
     const lit = this.hover || this.found
     const near = lit ? this.neighbours.get(lit) : null
+    const inPick = n => n.project === this.picked
     g.lineWidth = 1
-    for (const [a, b] of this.links) { // links: faint, except those of the memory in focus
-      const on = lit && (a === lit || b === lit)
-      if (lit ? !on : a.deg > HUB || b.deg > HUB) continue // a hub's hundreds of lines would hide the rest
-      g.strokeStyle = on ? hexA(a === lit ? b.color : a.color, 0.85) : 'rgba(225,110,70,0.035)'
+    for (const [a, b] of this.links) { // links: faint, those of the memory or project in focus bright
+      const on = lit ? a === lit || b === lit : this.picked && inPick(a) && inPick(b)
+      if (lit || this.picked ? !on : a.deg > HUB || b.deg > HUB) continue // a hub's hundreds of lines would hide the rest
+      g.strokeStyle = white(lit ? 0.85 : on ? 0.22 : 0.05)
       g.beginPath(); g.moveTo(a.s.sx, a.s.sy); g.lineTo(b.s.sx, b.s.sy); g.stroke()
     }
     for (const n of this.nodes) { // memories: a lit square, bigger with more links
       const front = (n.s.depth + 1.3) / 2.6, size = (2 + Math.min(n.deg, 12) * 0.25) * n.s.f
-      const dim = lit && n !== lit && !near.has(n)
-      g.fillStyle = hexA(n.color, dim ? 0.15 : 0.35 + 0.65 * front)
+      const dim = lit ? n !== lit && !near.has(n) : this.picked && !inPick(n)
+      g.fillStyle = white(dim ? 0.12 : 0.45 + 0.55 * front)
       g.fillRect(n.s.sx - size / 2, n.s.sy - size / 2, size, size)
       if (n === lit) { g.strokeStyle = '#ffffff'; g.strokeRect(n.s.sx - size, n.s.sy - size, size * 2, size * 2) }
     }
-    // Labels: the memory in focus and its neighbours, else the busiest memories facing the viewer.
+    // Labels: the memory in focus and its neighbours, else the picked project's busiest, else the busiest facing us.
     const tagged = lit ? [lit, ...[...near].sort((a, b) => b.deg - a.deg)] :
-      this.nodes.filter(n => n.s.depth > 0.3).sort((a, b) => b.deg - a.deg)
+      this.nodes.filter(n => n.s.depth > 0.3 && (!this.picked || inPick(n))).sort((a, b) => b.deg - a.deg)
     g.font = '10px ' + getComputedStyle(document.body).getPropertyValue('--font-monospace')
     const boxes = []
     for (const n of tagged) {
@@ -287,13 +313,13 @@ class BrainView extends ItemView {
     const wd = Math.max(g.measureText(top).width, g.measureText(name).width) + 10
     const box = [x, y - 22, x + wd, y + 4]
     if (!main && boxes.some(b => box[0] < b[2] && b[0] < box[2] && box[1] < b[3] && b[1] < box[3])) return null
-    g.fillStyle = main ? 'rgba(20,22,28,0.95)' : 'rgba(5,6,10,0.8)'
+    g.fillStyle = main ? '#ffffff' : 'rgba(0,0,0,0.85)' // the one in focus inverted: black on white
     g.fillRect(x, y - 22, wd, 26)
-    g.strokeStyle = main ? '#ffffff' : 'rgba(255,255,255,0.35)'
+    g.strokeStyle = white(main ? 1 : 0.4)
     g.strokeRect(x + 0.5, y - 21.5, wd - 1, 25)
-    g.fillStyle = hexA(n.color, 1)
+    g.fillStyle = main ? '#555555' : '#9a9a9a'
     g.fillText(top, x + 5, y - 11)
-    g.fillStyle = '#f2f2f4'
+    g.fillStyle = main ? '#000000' : '#ffffff'
     g.fillText(name, x + 5, y)
     return box
   }
@@ -301,8 +327,6 @@ class BrainView extends ItemView {
 
 module.exports = class GraphcraftBrain extends Plugin {
   async onload() {
-    const data = (await this.loadData()) || {}
-    this.colors = data.colors || {} // written by graphcraft-memory: {kind: '#hex'}, the same as its map
     this.registerView(VIEW, leaf => new BrainView(leaf, this))
     this.addRibbonIcon('brain', 'Open memory brain', () => this.open())
     this.addCommand({ id: 'open', name: 'Open memory brain', callback: () => this.open() })

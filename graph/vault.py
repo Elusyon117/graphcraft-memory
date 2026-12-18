@@ -34,7 +34,7 @@ SHARED = "Shared"
 KINDS = {"PERSON": "People", "PROJECT": "Projects", "TOOL": "Tools", "FILE": "Files", "CONCEPT": "Concepts",
          "DECISION": "Decisions", "PROBLEM": "Problems", "PREFERENCE": "Preferences", "MOD": "Mods",
          "ASSET": "Assets", "CRASH_FAMILY": "Crash families", "KNOWLEDGE_TOPIC": "Knowledge"}
-# The map's colors (graph/view.html COLOR), for Obsidian's graph view and the memory brain.
+# The map's colors (graph/view.html COLOR), for Obsidian's graph view.
 COLORS = {"PROJECT": "#1D9E75", "MOD": "#1D9E75", "PERSON": "#378ADD", "DECISION": "#7F77DD", "PROBLEM": "#D85A30",
           "CRASH_FAMILY": "#D85A30", "PREFERENCE": "#D4537E", "CONCEPT": "#BA7517", "FILE": "#888780", "TOOL": "#888780",
           "ASSET": "#888780"}
@@ -250,13 +250,12 @@ PLUGIN = Path(__file__).resolve().parent.parent / "obsidian" / "graphcraft-brain
 
 
 def brain_plugin(where: Path) -> bool:
-    """Put the memory brain plugin in the vault (Obsidian still asks the person to turn it on), with the map's colors."""
+    """Put the memory brain plugin in the vault (Obsidian still asks the person to turn it on)."""
     conf = where / ".obsidian"
     if not conf.is_dir() or not PLUGIN.is_dir():
         return False
     dest = conf / "plugins" / "graphcraft-brain"
     files = {f.name: f.read_text(encoding="utf-8") for f in PLUGIN.iterdir() if f.is_file()}
-    files["data.json"] = json.dumps({"colors": {k.lower(): c for k, c in COLORS.items()}}, indent=2)
     changed = False
     for name, text in files.items():
         target = dest / name

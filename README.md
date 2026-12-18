@@ -152,9 +152,10 @@ model, 5 a session start). Their facts belong to no project, and deleting a note
 `/graph-vault off` stops (the notes stay).
 
 **The memory brain.** graphcraft also puts a small Obsidian plugin in the vault, **graphcraft brain**: your memories
-as a turning 3D brain made of points. Each project is a region of it, each memory a lit point in its kind's color, and
-pointing at one lights its links and names its neighbours. Click to open the note, drag to turn, scroll to zoom, and
-type in **Find a memory** to turn the brain to one. Your own notes get a region too. Obsidian asks once before running
+as a turning 3D brain of white points on black. Each project is a region of it and each memory a lit point; pointing
+at one lights its links and names its neighbours. The project list on the left turns the brain to a project's region
+and lights it (click again to let go). Click a memory to open its note, drag to turn, scroll to zoom, and type in
+**Find a memory** to turn the brain to one. Your own notes get a region too. Obsidian asks once before running
 a plugin it did not install: **Settings → Community plugins → Turn on community plugins**, then enable **graphcraft
 brain**, and open it with the brain button on the left. Obsidian's own graph view is colored by kind as well.
 
