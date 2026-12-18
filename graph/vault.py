@@ -34,6 +34,11 @@ SHARED = "Shared"
 KINDS = {"PERSON": "People", "PROJECT": "Projects", "TOOL": "Tools", "FILE": "Files", "CONCEPT": "Concepts",
          "DECISION": "Decisions", "PROBLEM": "Problems", "PREFERENCE": "Preferences", "MOD": "Mods",
          "ASSET": "Assets", "CRASH_FAMILY": "Crash families", "KNOWLEDGE_TOPIC": "Knowledge"}
+# The map's colors (graph/view.html COLOR), for Obsidian's graph view and the memory brain.
+COLORS = {"PROJECT": "#1D9E75", "MOD": "#1D9E75", "PERSON": "#378ADD", "DECISION": "#7F77DD", "PROBLEM": "#D85A30",
+          "CRASH_FAMILY": "#D85A30", "PREFERENCE": "#D4537E", "CONCEPT": "#BA7517", "FILE": "#888780", "TOOL": "#888780",
+          "ASSET": "#888780"}
+OURS = re.compile(r"^\[kind:")  # a color group graphcraft wrote; the person's own groups are kept
 BAD = re.compile(r'[\\/:*?"<>|#^\[\]]')  # not allowed in a file name, or special in an Obsidian link
 
 
@@ -216,6 +221,51 @@ def write(where: Path, texts: dict) -> dict:
     return {"written": written, "removed": removed}
 
 
+def graph_colors(where: Path) -> bool:
+    """Color Obsidian's own graph view by kind: our groups first, the person's own kept after them."""
+    conf = where / ".obsidian"
+    if not conf.is_dir():
+        return False  # not opened in Obsidian yet: it writes its own defaults on first open
+    path = conf / "graph.json"
+    try:
+        cur = json.loads(path.read_text(encoding="utf-8"))
+        cur = cur if isinstance(cur, dict) else {}
+    except (OSError, ValueError):
+        cur = {}
+    theirs = [g for g in cur.get("colorGroups", []) if not (isinstance(g, dict) and OURS.match(str(g.get("query", ""))))]
+    ours = [{"query": f"[kind:{k.lower()}]", "color": {"a": 1, "rgb": int(c[1:], 16)}} for k, c in COLORS.items()]
+    new = {**cur, "colorGroups": ours + theirs}
+    if new == cur:
+        return False
+    path.write_text(json.dumps(new, indent=2), encoding="utf-8")
+    return True
+
+
+PLUGIN = Path(__file__).resolve().parent.parent / "obsidian" / "graphcraft-brain"
+
+
+def brain_plugin(where: Path) -> bool:
+    """Put the memory brain plugin in the vault (Obsidian still asks the person to turn it on), with the map's colors."""
+    conf = where / ".obsidian"
+    if not conf.is_dir() or not PLUGIN.is_dir():
+        return False
+    dest = conf / "plugins" / "graphcraft-brain"
+    files = {f.name: f.read_text(encoding="utf-8") for f in PLUGIN.iterdir() if f.is_file()}
+    files["data.json"] = json.dumps({"colors": {k.lower(): c for k, c in COLORS.items()}}, indent=2)
+    changed = False
+    for name, text in files.items():
+        target = dest / name
+        try:
+            if target.read_text(encoding="utf-8") == text:
+                continue
+        except OSError:
+            pass
+        dest.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+        changed = True
+    return changed
+
+
 def run() -> dict:
     where = folder()
     if where is None:
@@ -227,7 +277,8 @@ def run() -> dict:
         return {"vault": str(where), "notes": 0, "written": 0, "removed": 0}
     with closing(db):
         texts = notes(db)
-    return {"vault": str(where), "notes": len(texts), **write(where, texts)}
+    return {"vault": str(where), "notes": len(texts), **write(where, texts), "colors": graph_colors(where),
+            "brain": brain_plugin(where)}
 
 
 def setup(raw: str) -> dict:

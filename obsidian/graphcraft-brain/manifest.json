@@ -1,0 +1,9 @@
+{
+  "id": "graphcraft-brain",
+  "name": "graphcraft brain",
+  "version": "1.0.0",
+  "minAppVersion": "1.4.0",
+  "description": "Your graphcraft-memory as a 3D brain: memories as lit points grouped by project, their links as lines. Click one to open its note.",
+  "author": "graphcraft-memory",
+  "isDesktopOnly": false
+}

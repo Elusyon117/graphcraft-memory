@@ -1,4 +1,5 @@
 r"""The Obsidian vault: one note per node, links that resolve, the person's own notes never touched. Run: py -I tests/test_vault.py"""
+import json
 import os
 import re
 import sys
@@ -80,6 +81,25 @@ class VaultTest(unittest.TestCase):
         self.assertEqual(project, "")  # a personal note belongs to no project
         (self.where / "Ideas.md").unlink()
         self.assertEqual(docs.scan("", in_vault=True)["retired"], 1)  # a deleted note takes its facts with it
+
+    def test_obsidian_colors_and_brain_plugin(self):
+        conf = self.where / ".obsidian"
+        out = vault.setup(str(self.where))
+        self.assertFalse(out["brain"])  # not opened in Obsidian yet: nothing written into its settings
+        conf.mkdir()
+        (conf / "graph.json").write_text(json.dumps({"colorGroups": [{"query": "tag:#mine", "color": {"a": 1, "rgb": 1}}],
+                                                     "showTags": True}), encoding="utf-8")
+        out = vault.run()
+        self.assertTrue(out["colors"] and out["brain"])
+        graph = json.loads((conf / "graph.json").read_text(encoding="utf-8"))
+        self.assertEqual(graph["colorGroups"][0]["query"], "[kind:project]")
+        self.assertEqual(graph["colorGroups"][-1]["query"], "tag:#mine")  # the person's own group stays
+        self.assertTrue(graph["showTags"])
+        plugin = conf / "plugins" / "graphcraft-brain"
+        self.assertEqual(sorted(p.name for p in plugin.iterdir()), ["data.json", "main.js", "manifest.json", "styles.css"])
+        self.assertEqual(json.loads((plugin / "data.json").read_text(encoding="utf-8"))["colors"]["decision"], "#7F77DD")
+        again = vault.run()
+        self.assertFalse(again["colors"] or again["brain"])  # unchanged: nothing rewritten
 
     def test_off_and_names(self):
         self.assertEqual(vault.run(), {"vault": "off"})

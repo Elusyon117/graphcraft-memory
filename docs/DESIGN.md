@@ -197,6 +197,15 @@ until set), after a capture that saved facts and at the end of session start. Cl
   project docs (section 5, `docs.py --vault`): front-matter at once, changed text through the model, MAX_JOBS a start.
   Origin project `""`: a personal note may be about anything, so recall ranks its facts like global ones.
   A note of theirs named like a generated one makes that `[[link]]` ambiguous in Obsidian.
+- Once the folder has `.obsidian/` (Obsidian opened it): `graph.json` gets a color group per kind (`[kind:decision]`,
+  the map's colors), the person's own groups kept after ours; and the **graphcraft brain** plugin
+  (`obsidian/graphcraft-brain/`, plain JS, no build, no network) is copied to `.obsidian/plugins/` with a `data.json`
+  of the colors. Only changed files are written. Obsidian asks the person to enable it; nothing turns it on for them.
+- The brain: a procedural point cloud (two folded hemispheres, cerebellum, stem; sulci are bands where points are
+  dropped), drawn on a 2D canvas with a perspective projection. Notes, `kind`, `project` and links come from
+  Obsidian's metadata cache, so it matches the vault and follows it on change. Each project gets an anchor on the outer
+  cortex (farthest-point picking, largest project first) and its memories the nearest free points. Links of memories
+  with more than 40 are drawn only when pointed at.
 
 ### 10. Graph compact (`graph/resume.py`, setting `graphCompact`)
 Replaces auto-compact with a handoff at a turn boundary. In the hook, module variables (they survive `/clear`):

@@ -151,6 +151,13 @@ start, notes you wrote or changed are read like project docs (a `graphcraft:` he
 model, 5 a session start). Their facts belong to no project, and deleting a note takes its facts back out. `/graph-vault now` writes it now,
 `/graph-vault off` stops (the notes stay).
 
+**The memory brain.** graphcraft also puts a small Obsidian plugin in the vault, **graphcraft brain**: your memories
+as a turning 3D brain made of points. Each project is a region of it, each memory a lit point in its kind's color, and
+pointing at one lights its links and names its neighbours. Click to open the note, drag to turn, scroll to zoom, and
+type in **Find a memory** to turn the brain to one. Your own notes get a region too. Obsidian asks once before running
+a plugin it did not install: **Settings → Community plugins → Turn on community plugins**, then enable **graphcraft
+brain**, and open it with the brain button on the left. Obsidian's own graph view is colored by kind as well.
+
 ## The Memory pane
 
 The pane opens beside the chat (`/graph-pane` brings it back after you close it). Memories are a plain list: each row
@@ -258,6 +265,7 @@ the campfire" brings them back. To make your own mod a feeder, see [docs/DESIGN.
 ```bash
 py -3 -I tests/test_graph.py            # each tests/test_*.py runs on its own
 claude plugin test .                    # the hook tests
+node tests/test_brain.js                # the memory brain's geometry
 claude --plugin-dir .                   # a session with the mod loaded from this folder
 py -3 -I docs/images/make_images.py     # remake the README pictures (headless Edge or Chrome)
 ```
