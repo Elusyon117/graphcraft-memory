@@ -1,8 +1,9 @@
-// graphcraft brain: the vault's memories as a black hole. Written into the vault by graph/vault.py; plain JavaScript,
-// no build step and no network. A black hole with a glowing accretion disk; each project is a ring of the disk and
-// each memory a lit point orbiting in it, in its kind's colour, its links as lines. The far side of the disk shows
-// arched over the hole, a drawn stand-in for the bending of light. Data comes from Obsidian itself: notes, their
-// `kind` and `project`, and links.
+// graphcraft brain: the vault's memories as a black hole with planets. Written into the vault by graph/vault.py; plain
+// JavaScript, no build step and no network. A black hole with a glowing accretion disk; each project is a planet
+// circling it, sized and styled by how many memories it holds, and its memories are moons around it, in their kind's
+// colour, their links as lines. The User sits at the centre of the hole. The far side of the disk shows arched over
+// the hole, a drawn stand-in for the bending of light. Data comes from Obsidian itself: notes, their `kind` and
+// `project`, and links.
 'use strict'
 const { Plugin, ItemView } = require('obsidian')
 
@@ -10,8 +11,11 @@ const VIEW = 'graphcraft-brain'
 const DISK = 7000 // particles of the accretion disk
 const HOLE = 0.34 // event horizon radius
 const DISK_IN = 0.52, DISK_OUT = 2.0
-const RING_IN = 0.72, RING_OUT = 1.85 // where the projects' rings sit
+const ORBIT_IN = 0.78 // the innermost planet's orbit starts here
+const GAP = 0.035 // between neighbouring planets' moon clouds
+const MAX_PER_LANE = 4 // planets sharing one orbit
 const ORBIT = 0.16 // angular speed at radius 1, radians a second; Kepler: faster inward (r^-1.5)
+const MOON_SPIN = 0.3 // moons round their planet, radians a second
 const MAX_LABELS = 12
 const HUB = 40 // a memory with more links than this shows them only when pointed at
 const FALLBACK = '#9aa0aa'
@@ -19,6 +23,12 @@ const FALLBACK = '#9aa0aa'
 function rng(seed) {
   let s = seed >>> 0
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296)
+}
+
+function hash(text) {
+  let h = 2166136261
+  for (const ch of String(text)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619)
+  return h >>> 0
 }
 
 const omega = r => ORBIT / Math.pow(r, 1.5)
@@ -42,31 +52,61 @@ function heat(t, a) {
   return `rgba(${c[0]},${c[1]},${c[2]},${a.toFixed(3)})`
 }
 
-// Each project a ring of the disk, biggest nearest the hole; its memories spread round it.
+// What a project's planet is, by how many memories it holds: the biggest are ringed giants, then banded gas giants,
+// then rocky worlds with craters, and the smallest are little icy moons. Its colour comes from its name.
+function planetLook(count, name) {
+  const h = hash(name)
+  const type = count >= 150 ? 'ringed' : count >= 30 ? 'gas' : count >= 5 ? 'rocky' : 'icy'
+  const hue = type === 'icy' ? 190 + (h % 40) : h % 360
+  return { type, hue, bands: 4 + (h % 4), tilt: ((h >> 8) % 30 - 15) / 100, seed: h }
+}
+
+// Each project a planet on an orbit of its own, biggest nearest the hole, its memories a cloud of moons round it.
+// Orbits are far enough apart that the clouds never touch, though inner planets go round faster.
 function place(nodes) {
   const groups = new Map()
   for (const n of nodes) {
-    if (n.center) { n.r = 0; n.a = 0; n.y = 0; continue } // the User: the centre of the hole, not a ring
+    if (n.center) { n.planet = null; continue } // the User: the centre of the hole, not a planet
     if (!groups.has(n.project)) groups.set(n.project, [])
     groups.get(n.project).push(n)
   }
   const order = [...groups.keys()].sort((a, b) => groups.get(b).length - groups.get(a).length || a.localeCompare(b))
-  const rings = new Map(), step = (RING_OUT - RING_IN) / Math.max(1, order.length)
-  const r = rng(5)
-  order.forEach((proj, i) => {
-    const mid = RING_IN + step * (i + 0.5)
-    rings.set(proj, mid)
+  const most = order.length ? groups.get(order[0]).length : 1
+  // Planets share an orbit (a lane) when there is room round it: on one orbit they move at one speed, so they never
+  // meet, and the small ones do not each push the next orbit further out. The first planet in a lane is its biggest.
+  const planets = new Map(), r = rng(5), lanes = []
+  let edge = ORBIT_IN
+  order.forEach((proj) => {
     const m = groups.get(proj)
-    m.forEach((n, j) => {
-      n.r = mid + (r() - 0.5) * step * 0.7
-      n.a = (j / m.length) * Math.PI * 2 + (r() - 0.5) * 0.4
-      n.y = (r() - 0.5) * 0.03
-    })
+    const size = 0.035 + 0.1 * Math.sqrt(m.length / most) // the planet's radius: bigger project, bigger planet
+    const cloud = size * 1.6 + 0.005 * Math.sqrt(m.length) // how far its moons reach
+    let lane = lanes.find(l => l.members.length < MAX_PER_LANE && (l.members.length + 1) * (2 * l.cloud + GAP) <= 2 * Math.PI * l.r * 0.55)
+    if (!lane) {
+      lane = { r: edge + cloud, cloud, members: [] }
+      edge = lane.r + cloud + GAP
+      lanes.push(lane)
+    }
+    const p = { name: proj, count: m.length, r: lane.r, a: 0, y: 0, size, cloud, look: planetLook(m.length, proj) }
+    lane.members.push(p)
+    planets.set(proj, p)
+    for (const n of m) {
+      n.planet = p
+      n.lr = size * 1.45 + Math.sqrt(r()) * (cloud - size * 1.45) // even over the cloud's area, clear of the planet
+      n.la = r() * Math.PI * 2
+      n.ly = (r() - 0.5) * size * 0.7 // some above and below: a cloud, not a flat ring
+    }
   })
-  return rings
+  lanes.forEach((l, i) => l.members.forEach((p, j) => { p.a = i * 2.4 + (j / l.members.length) * Math.PI * 2 })) // evenly round
+  planets.reach = edge // the outermost cloud's edge, for fitting the view
+  return planets
 }
 
-const at = (p) => ({ x: p.r * Math.cos(p.a), y: p.y, z: p.r * Math.sin(p.a) })
+const polar = p => ({ x: p.r * Math.cos(p.a), y: p.y, z: p.r * Math.sin(p.a) })
+function at(n) { // a moon: its planet's place plus its own orbit round it; the User: the centre
+  if (!n.planet) return { x: 0, y: 0, z: 0 }
+  const c = polar(n.planet)
+  return { x: c.x + n.lr * Math.cos(n.la), y: n.ly, z: c.z + n.lr * Math.sin(n.la) }
+}
 
 // Rotate (yaw, then pitch) and project to the screen.
 function project(p, view) {
@@ -81,16 +121,63 @@ function hexA(hex, a) {
   const v = parseInt((hex || FALLBACK).slice(1), 16)
   return `rgba(${(v >> 16) & 255},${(v >> 8) & 255},${v & 255},${a.toFixed(3)})`
 }
+const hsl = (h, s, l, a = 1) => `hsla(${h},${s}%,${l}%,${a})`
+
+// One planet on the canvas, lit from the hole's side.
+function drawPlanet(g, p, s, v, dim) {
+  const R = p.size * v.scale * s.f, L = p.look, x = s.sx, y = s.sy
+  const lx = v.cx - x, ly = v.cy - y, ll = Math.hypot(lx, ly) || 1 // toward the light: the hot disk round the hole
+  const ringRx = R * 2.1, ringRy = ringRx * Math.max(0.12, Math.abs(Math.sin(v.pitch)))
+  const ring = (from, to) => {
+    g.strokeStyle = hsl(L.hue + 30, 45, 72, dim ? 0.12 : 0.55)
+    g.lineWidth = Math.max(1.5, R * 0.18)
+    g.beginPath(); g.ellipse(x, y, ringRx, ringRy, L.tilt, from, to); g.stroke()
+    g.lineWidth = 1
+  }
+  if (L.type === 'ringed') ring(Math.PI, Math.PI * 2) // the ring's far half, behind the planet
+  g.save()
+  g.globalAlpha = dim ? 0.25 : 1
+  g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.clip()
+  const base = L.type === 'icy' ? hsl(L.hue, 35, 78) : L.type === 'rocky' ? hsl(L.hue, 28, 46) : hsl(L.hue, 55, 52)
+  g.fillStyle = base
+  g.fillRect(x - R, y - R, R * 2, R * 2)
+  if (L.type === 'ringed' || L.type === 'gas') { // bands
+    const rr = rng(L.seed)
+    for (let i = 0; i < L.bands * 2; i++) {
+      const by = y - R + (i + rr() * 0.6) * (R * 2) / (L.bands * 2)
+      g.fillStyle = hsl(L.hue + (rr() - 0.5) * 40, 50, 35 + rr() * 35, 0.45)
+      g.fillRect(x - R, by, R * 2, R * (0.12 + rr() * 0.22))
+    }
+  } else { // craters, darker on rock, faint on ice
+    const rr = rng(L.seed)
+    for (let i = 0; i < (L.type === 'rocky' ? 6 : 3); i++) {
+      const a = rr() * Math.PI * 2, d = rr() * R * 0.75, cr = R * (0.08 + rr() * 0.16)
+      g.fillStyle = L.type === 'rocky' ? 'rgba(0,0,0,0.28)' : 'rgba(80,110,140,0.25)'
+      g.beginPath(); g.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, cr, 0, Math.PI * 2); g.fill()
+    }
+  }
+  // Day and night: bright toward the hole, dark away from it.
+  const shade = g.createRadialGradient(x + lx / ll * R * 0.5, y + ly / ll * R * 0.5, R * 0.1, x, y, R * 1.15)
+  shade.addColorStop(0, 'rgba(255,240,220,0.35)')
+  shade.addColorStop(0.55, 'rgba(0,0,0,0)')
+  shade.addColorStop(1, 'rgba(0,0,0,0.85)')
+  g.fillStyle = shade
+  g.fillRect(x - R, y - R, R * 2, R * 2)
+  g.restore()
+  if (L.type === 'ringed') ring(0, Math.PI) // the near half, in front
+}
 
 // ---- the view
 class BrainView extends ItemView {
   constructor(leaf, plugin) {
     super(leaf)
     this.plugin = plugin
-    this.view = { yaw: 0, pitch: 0.2, dist: 6, scale: 220, cx: 0, cy: 0 }
+    this.view = { yaw: 0, pitch: 0.28, dist: 7, scale: 175, cx: 0, cy: 0 }
     this.nodes = []
     this.links = []
+    this.planets = new Map()
     this.hover = null
+    this.hoverPlanet = null
     this.found = null
     this.last = 0
   }
@@ -163,28 +250,30 @@ class BrainView extends ItemView {
         if (b && b !== a) { links.push([a, b]); a.deg++; b.deg++ }
       }
     }
+    const old = this.planets // keep where planets were, so a rebuild does not make them jump
     this.nodes = [...byPath.values()]
     this.center = this.nodes.find(n => n.center) || null
     this.links = links
-    this.rings = place(this.nodes)
+    this.planets = place(this.nodes)
+    for (const [name, p] of this.planets) if (old.has(name)) p.a = old.get(name).a
     this.neighbours = new Map(this.nodes.map(n => [n, new Set()]))
     for (const [a, b] of links) { this.neighbours.get(a).add(b); this.neighbours.get(b).add(a) }
     this.info.setText(`${this.nodes.length} memories · ${links.length} links · drag to tilt · scroll to zoom`)
     this.drawList()
   }
 
-  /** The projects on the left, biggest first: click one to tilt to its ring and light it; again to let go. */
+  /** The projects on the left, biggest first: click one to bring its planet to the front; again to let go. */
   drawList() {
-    const counts = new Map()
-    for (const n of this.nodes) if (!n.center) counts.set(n.project, (counts.get(n.project) || 0) + 1)
-    if (this.picked && !counts.has(this.picked)) this.picked = null
+    if (this.picked && !this.planets.has(this.picked)) this.picked = null
     this.list.empty()
     this.list.createDiv({ cls: 'gcb-projects-head', text: 'Projects' })
-    for (const [proj, count] of [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
-      const row = this.list.createEl('button', { cls: 'gcb-project' + (proj === this.picked ? ' is-on' : '') })
-      row.createSpan({ cls: 'gcb-project-name', text: proj })
-      row.createSpan({ cls: 'gcb-project-count', text: String(count) })
-      row.addEventListener('click', () => this.pickProject(proj === this.picked ? null : proj))
+    for (const p of this.planets.values()) {
+      const row = this.list.createEl('button', { cls: 'gcb-project' + (p.name === this.picked ? ' is-on' : '') })
+      const dot = row.createSpan({ cls: 'gcb-project-dot' })
+      dot.style.background = `hsl(${p.look.hue},${p.look.type === 'icy' ? 35 : 55}%,${p.look.type === 'icy' ? 78 : 55}%)`
+      row.createSpan({ cls: 'gcb-project-name', text: p.name })
+      row.createSpan({ cls: 'gcb-project-count', text: String(p.count) })
+      row.addEventListener('click', () => this.pickProject(p.name === this.picked ? null : p.name))
     }
   }
 
@@ -192,8 +281,9 @@ class BrainView extends ItemView {
     this.picked = proj
     this.found = null
     this.search.value = ''
-    // From above, a ring reads as a ring; letting go returns to the side view.
-    this.target = { yaw: this.view.yaw, pitch: proj ? 0.95 : 0.2 }
+    const p = proj && this.planets.get(proj)
+    // Its planet comes round to the front, the view a little from above; letting go returns to the side view.
+    this.target = p ? { yaw: Math.atan2(-Math.cos(p.a), Math.sin(p.a)), pitch: 0.45 } : { yaw: this.view.yaw, pitch: 0.28 }
     this.drawList()
   }
 
@@ -210,28 +300,38 @@ class BrainView extends ItemView {
         this.view.yaw += dx * 0.008
         this.view.pitch = Math.max(-1.45, Math.min(1.45, this.view.pitch + dy * 0.008))
         drag.x = e.clientX; drag.y = e.clientY
-      } else this.hover = this.pick(e.clientX - r.left, e.clientY - r.top)
+      } else {
+        const x = e.clientX - r.left, y = e.clientY - r.top
+        this.hover = this.pick(x, y)
+        this.hoverPlanet = this.hover ? null : this.pickPlanet(x, y)
+      }
     })
     this.registerDomEvent(c, 'pointerup', e => {
       c.removeClass('gcb-drag')
       const was = drag
       drag = null
       if (was && !was.moved) {
-        const r = c.getBoundingClientRect(), n = this.pick(e.clientX - r.left, e.clientY - r.top)
+        const r = c.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top
+        const n = this.pick(x, y)
         if (n) this.app.workspace.openLinkText(n.path, '', true)
+        else {
+          const p = this.pickPlanet(x, y) // a click on a planet picks its project, as the list does
+          if (p) this.pickProject(p.name === this.picked ? null : p.name)
+        }
       }
     })
-    this.registerDomEvent(c, 'pointerleave', () => { this.hover = null })
+    this.registerDomEvent(c, 'pointerleave', () => { this.hover = null; this.hoverPlanet = null })
     this.registerDomEvent(c, 'wheel', e => {
       e.preventDefault()
-      this.view.scale = Math.max(80, Math.min(1400, this.view.scale * (e.deltaY < 0 ? 1.1 : 0.9)))
+      this.zoomed = true
+      this.view.scale = Math.max(60, Math.min(1400, this.view.scale * (e.deltaY < 0 ? 1.1 : 0.9)))
     }, { passive: false })
     this.registerDomEvent(this.search, 'keydown', e => {
       if (e.key !== 'Enter') return
       const q = this.search.value.trim().toLowerCase()
       const n = q && (this.nodes.find(m => m.name.toLowerCase() === q) || this.nodes.find(m => m.name.toLowerCase().includes(q)))
       this.found = n || null
-      if (n) { // turn so it sits on the near side of the disk, in front of the hole
+      if (n) { // turn so it sits on the near side, in front of the hole
         const p = at(n)
         this.target = { yaw: Math.atan2(-p.x, p.z), pitch: 0.35 }
       }
@@ -239,11 +339,21 @@ class BrainView extends ItemView {
   }
 
   pick(x, y) {
-    let best = null, bd = 100 // within 10 px
+    let best = null, bd = 64 // within 8 px
     for (const n of this.nodes) {
       if (!n.s || n.hidden) continue
       const d = (n.s.sx - x) ** 2 + (n.s.sy - y) ** 2
       if (d < bd) { bd = d; best = n }
+    }
+    return best
+  }
+
+  pickPlanet(x, y) {
+    let best = null, bd = Infinity
+    for (const p of this.planets.values()) {
+      if (!p.s || p.hidden) continue
+      const R = p.size * this.view.scale * p.s.f, d = (p.s.sx - x) ** 2 + (p.s.sy - y) ** 2
+      if (d < (R + 4) ** 2 && d < bd) { bd = d; best = p }
     }
     return best
   }
@@ -258,6 +368,7 @@ class BrainView extends ItemView {
     g.fillRect(0, 0, w, h)
     const v = this.view
     v.cx = w / 2 + 110; v.cy = h / 2 + 10 // the project list takes the left
+    if (!this.zoomed) v.scale = Math.max(60, Math.min((w - 260) / 2, h * 0.8) / ((this.planets.reach || 2) * 1.04)) // every orbit fits
     if (this.target) { // glide there, the short way round
       const dy = Math.atan2(Math.sin(this.target.yaw - v.yaw), Math.cos(this.target.yaw - v.yaw))
       v.yaw += dy * 0.1
@@ -265,24 +376,34 @@ class BrainView extends ItemView {
       if (Math.abs(dy) < 0.002 && Math.abs(this.target.pitch - v.pitch) < 0.002) this.target = null
     }
 
-    // Orbits: the disk always turns; the memories hold still while one is pointed at or found, so it can be clicked.
+    // Orbits: the disk always turns; planets and moons hold still while something is pointed at, found or picked.
     const lit = this.hover || this.found
     if (!this.paused) {
       for (const p of this.disk) p.a += omega(p.r) * dt
-      if (!lit) for (const n of this.nodes) if (!n.center) n.a += omega(n.r) * dt
+      if (!lit && !this.picked && !this.hoverPlanet) {
+        for (const p of this.planets.values()) p.a += omega(p.r) * dt
+        for (const n of this.nodes) if (n.planet) n.la += MOON_SPIN * dt
+      }
     }
 
     const holeR = HOLE * v.scale, ring = holeR * 1.08
+    const behind = s => s.side < 0 && (s.sx - v.cx) ** 2 + (s.sy - v.cy) ** 2 < holeR * holeR
     const lens = Math.max(0, Math.cos(v.pitch)) // light bent over the top shows most edge-on
     const front = [], back = []
     for (const p of this.disk) {
-      const s = project(at(p), v)
+      const s = project(polar(p), v)
       ;(s.side > 0 ? front : back).push([p, s])
     }
     const dot = (p, s, a) => {
       g.fillStyle = heat(p.t, a)
       g.fillRect(s.sx, s.sy, p.size * s.f, p.size * s.f)
     }
+    for (const p of this.planets.values()) { p.s = project(polar(p), v); p.hidden = behind(p.s) }
+    for (const n of this.nodes) { n.s = project(at(n), v); n.hidden = !!n.planet && behind(n.s) }
+    const near = lit ? this.neighbours.get(lit) : null
+    const focusProj = this.picked || this.hoverPlanet?.name
+    const inPick = n => n.project === focusProj
+
     for (const [p, s] of back) dot(p, s, 0.25 + 0.5 * (1 - p.t))
     // The far side of the disk, seen bent over the top of the hole (and faintly under it): a drawn stand-in.
     if (lens > 0.05) {
@@ -297,23 +418,45 @@ class BrainView extends ItemView {
         g.fillRect(v.cx + rad * 0.95 * Math.sin(rel), v.cy + rad * 0.95 * Math.cos(rel) * (0.55 + 0.45 * lens), p.size * 0.8, p.size * 0.8)
       }
     }
-    for (const n of this.nodes) {
-      n.s = project(at(n), v)
-      n.hidden = n.s.side < 0 && (n.s.sx - v.cx) ** 2 + (n.s.sy - v.cy) ** 2 < holeR * holeR // behind the hole
-    }
-    const near = lit ? this.neighbours.get(lit) : null
-    const inPick = n => n.project === this.picked
     const lines = (bright) => { // links behind the hole, except those of the memory pointed at or found
       g.lineWidth = 1
       for (const [a, b] of this.links) {
-        const on = lit ? a === lit || b === lit : this.picked && inPick(a) && inPick(b)
-        if (lit || this.picked ? !on : a.deg > HUB || b.deg > HUB) continue // a hub's hundreds of lines would hide the rest
+        const on = lit ? a === lit || b === lit : focusProj && inPick(a) && inPick(b)
+        if (lit || focusProj ? !on : a.deg > HUB || b.deg > HUB) continue // a hub's hundreds of lines would hide the rest
         if (bright !== !!(lit && on)) continue // only a pointed-at memory's links go over the hole
-        g.strokeStyle = lit ? hexA(a === lit ? b.color : a.color, 0.85) : on ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.04)'
+        g.strokeStyle = lit ? hexA(a === lit ? b.color : a.color, 0.85) : on ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.035)'
         g.beginPath(); g.moveTo(a.s.sx, a.s.sy); g.lineTo(b.s.sx, b.s.sy); g.stroke()
       }
     }
     lines(false)
+
+    // Planets with their moons, far ones first; those behind the hole go before it, so it covers them.
+    const moons = new Map([...this.planets.values()].map(p => [p, []]))
+    for (const n of this.nodes) if (n.planet) moons.get(n.planet).push(n)
+    const system = (p) => {
+      if (p.hidden) return
+      const dimP = (lit && lit.planet !== p && !(near && [...near].some(m => m.planet === p))) || (focusProj && focusProj !== p.name)
+      const ms = moons.get(p)
+      const moon = n => {
+        if (n.hidden) return
+        const size = (1.7 + Math.min(n.deg, 12) * 0.16) * n.s.f
+        const dim = lit ? n !== lit && !near.has(n) : focusProj && !inPick(n)
+        g.fillStyle = hexA(n.color, dim ? 0.15 : n.s.side > 0 ? 1 : 0.75)
+        g.fillRect(n.s.sx - size / 2, n.s.sy - size / 2, size, size)
+        if (n === lit) { g.strokeStyle = '#ffffff'; g.strokeRect(n.s.sx - size, n.s.sy - size, size * 2, size * 2) }
+      }
+      for (const n of ms) if (n.s.depth < p.s.depth) moon(n) // moons behind the planet
+      drawPlanet(g, p, p.s, v, dimP)
+      if (p.name === focusProj) {
+        const R = p.size * v.scale * p.s.f
+        g.strokeStyle = 'rgba(255,255,255,0.7)'
+        g.beginPath(); g.arc(p.s.sx, p.s.sy, R + 5, 0, Math.PI * 2); g.stroke()
+      }
+      for (const n of ms) if (n.s.depth >= p.s.depth) moon(n) // and in front of it
+    }
+    const ordered = [...this.planets.values()].sort((a, b) => a.s.depth - b.s.depth)
+    for (const p of ordered) if (p.s.side < 0) system(p)
+
     // The hole: black, with a thin ring of light at its edge.
     const glow = g.createRadialGradient(v.cx, v.cy, holeR * 0.98, v.cx, v.cy, ring * 1.35)
     glow.addColorStop(0, 'rgba(255,236,200,0.9)')
@@ -324,28 +467,9 @@ class BrainView extends ItemView {
     g.fillStyle = '#000000'
     g.beginPath(); g.arc(v.cx, v.cy, holeR, 0, Math.PI * 2); g.fill()
     for (const [p, s] of front) dot(p, s, 0.35 + 0.6 * (1 - p.t))
-
-    // The picked project's ring, drawn round the disk.
-    if (this.picked && this.rings.has(this.picked)) {
-      const rr = this.rings.get(this.picked)
-      g.strokeStyle = 'rgba(255,255,255,0.35)'
-      g.beginPath()
-      for (let i = 0; i <= 96; i++) {
-        const s = project(at({ r: rr, a: (i / 96) * Math.PI * 2, y: 0 }), v)
-        i ? g.lineTo(s.sx, s.sy) : g.moveTo(s.sx, s.sy)
-      }
-      g.stroke()
-    }
+    for (const p of ordered) if (p.s.side >= 0) system(p)
 
     lines(true)
-    for (const n of this.nodes) { // memories: a lit square in their kind's colour, bigger with more links
-      if (n.hidden || n.center) continue
-      const size = (2.6 + Math.min(n.deg, 12) * 0.25) * n.s.f
-      const dim = lit ? n !== lit && !near.has(n) : this.picked && !inPick(n)
-      g.fillStyle = hexA(n.color, dim ? 0.15 : n.s.side > 0 ? 1 : 0.7)
-      g.fillRect(n.s.sx - size / 2, n.s.sy - size / 2, size, size)
-      if (n === lit) { g.strokeStyle = '#ffffff'; g.strokeRect(n.s.sx - size, n.s.sy - size, size * 2, size * 2) }
-    }
     if (this.center) { // the User, at the heart of it all: a bright point with a halo in the dark
       const u = this.center, dim = lit && u !== lit && !near.has(u)
       const halo = g.createRadialGradient(u.s.sx, u.s.sy, 0, u.s.sx, u.s.sy, holeR * 0.45)
@@ -357,17 +481,39 @@ class BrainView extends ItemView {
       g.beginPath(); g.arc(u.s.sx, u.s.sy, 4.5, 0, Math.PI * 2); g.fill()
       if (u === lit) { g.strokeStyle = '#ffffff'; g.beginPath(); g.arc(u.s.sx, u.s.sy, 9, 0, Math.PI * 2); g.stroke() }
     }
-    // Labels: the memory in focus and its neighbours, else the picked project's busiest, else the busiest in front.
-    const tagged = lit ? [lit, ...[...near].sort((a, b) => b.deg - a.deg)] : [this.center].filter(Boolean).concat(
-      this.nodes.filter(n => !n.hidden && !n.center && n.s.side > 0 && (!this.picked || inPick(n))).sort((a, b) => b.deg - a.deg))
+
     g.font = '10px ' + getComputedStyle(document.body).getPropertyValue('--font-monospace')
     const boxes = []
-    for (const n of tagged) {
-      if (boxes.length >= MAX_LABELS) break
-      if (n.hidden) continue
-      const box = this.label(g, n, n === lit, boxes)
+    // Every visible planet is named; then the memory in focus and its neighbours, or a picked project's busiest.
+    for (const p of [...this.planets.values()].sort((a, b) => b.count - a.count)) {
+      if (p.hidden) continue
+      const box = this.planetLabel(g, p, boxes, p.name === focusProj)
       if (box) boxes.push(box)
     }
+    const tagged = lit ? [lit, ...[...near].sort((a, b) => b.deg - a.deg)] : [this.center].filter(Boolean).concat(
+      focusProj ? this.nodes.filter(n => !n.hidden && inPick(n)).sort((a, b) => b.deg - a.deg) : [])
+    let shown = 0
+    for (const n of tagged) {
+      if (shown >= MAX_LABELS) break
+      if (n.hidden) continue
+      const box = this.label(g, n, n === lit, boxes)
+      if (box) { boxes.push(box); shown++ }
+    }
+  }
+
+  /** A planet's name over it, in its own colour, with how many memories it holds. */
+  planetLabel(g, p, boxes, main) {
+    const R = p.size * this.view.scale * p.s.f
+    const name = p.name.length > 26 ? p.name.slice(0, 25) + '…' : p.name
+    const text = `${name.toUpperCase()} · ${p.count}`
+    const wd = g.measureText(text).width + 10, x = p.s.sx - wd / 2, y = p.s.sy - R - 10
+    const box = [x, y - 12, x + wd, y + 4]
+    if (!main && boxes.some(b => box[0] < b[2] && b[0] < box[2] && box[1] < b[3] && b[1] < box[3])) return null
+    g.fillStyle = main ? 'rgba(255,255,255,0.95)' : 'rgba(0,0,0,0.7)'
+    g.fillRect(x, y - 12, wd, 16)
+    g.fillStyle = main ? '#000000' : hsl(p.look.hue, 60, 78)
+    g.fillText(text, x + 5, y)
+    return box
   }
 
   /** A tag like "DECISION · 012 / its name"; skipped when it would cover one already drawn. */
@@ -409,5 +555,7 @@ module.exports = class GraphcraftBrain extends Plugin {
 
 module.exports.diskCloud = diskCloud // for the preview page and tests
 module.exports.place = place
+module.exports.planetLook = planetLook
 module.exports.project = project
+module.exports.at = at
 module.exports.BrainView = BrainView

@@ -206,11 +206,15 @@ until set), after a capture that saved facts and at the end of session start. Cl
   arched over the top of the hole (and faintly under it), a drawn stand-in for lensing, strongest edge-on. Drawn on a
   2D canvas with a perspective projection; quiet links are drawn before the hole so it covers them.
 - Notes, `kind`, `project` and links come from Obsidian's metadata cache, so it follows the vault on change. Each
-  project is a ring (biggest nearest the hole), its memories spread round it in their kind's color (`data.json`, the
-  map's colors) and orbit with the disk, held still while one is pointed at or found. The generated PERSON note
-  `User` sits at the center of the hole, in no ring. **Pause** stops all orbits (Obsidian's per-vault local storage). Links of memories with more than
-  40 are drawn only when pointed at. The project list on the left tilts to a picked project's ring, outlines it, and
-  dims the rest; search turns a memory round to the near side.
+  project is a planet (radius 0.035 + 0.1·sqrt(count/largest)); its look follows its size: 150+ memories a ringed giant,
+  30+ a banded gas giant, 5+ rocky with craters, fewer an icy moon; its hue comes from its name, its lit side faces the
+  hole. Its memories are moons in a cloud round it, in their kind's color (`data.json`, the map's colors). Planets
+  share an orbit (up to 4, evenly spaced, so they move together and never meet) when there is room round it, else a
+  new orbit opens outside, clear of the last; the view fits the outermost orbit until the person zooms. The generated
+  PERSON note `User` sits at the center of the hole. Orbits hold still while a memory is pointed at or found, or a
+  project picked; **Pause** stops them (Obsidian's per-vault local storage). Links of memories with more than 40 are
+  drawn only when pointed at. The project list or a click on a planet brings it to the front, outlines it and dims the
+  rest; search turns a memory round to the near side.
 
 ### 10. Graph compact (`graph/resume.py`, setting `graphCompact`)
 Replaces auto-compact with a handoff at a turn boundary. In the hook, module variables (they survive `/clear`):

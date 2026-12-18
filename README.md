@@ -152,14 +152,14 @@ model, 5 a session start). Their facts belong to no project, and deleting a note
 `/graph-vault off` stops (the notes stay).
 
 **The memory black hole.** graphcraft also puts a small Obsidian plugin in the vault, **graphcraft brain**: your
-memories as a black hole with a glowing accretion disk, the far side of the disk bending over the top of the hole.
-Each project is a ring of the disk, biggest nearest the hole, and each memory a point in its kind's color, orbiting
-with it, round you: the User sits at the center of the hole. Pointing at a memory holds the orbits still, lights its
-links and names its neighbours; **Pause** at top right stops the spinning until you press **Spin** (remembered per
-vault). The project list on the
-left tilts the view to a project's ring and lights it (click again to let go). Click a memory to open its note, drag
-to tilt, scroll to zoom, and type in **Find a memory** to bring one round to the front. Your own notes get a ring too.
-Obsidian asks once before running a plugin it did not install: **Settings → Community plugins → Turn on community
+memories as a black hole with a glowing accretion disk, the far side of the disk bending over the top of the hole, and
+you, the User, at its center. Each project is a planet circling it, named, and sized by how many memories it holds:
+the biggest are ringed giants, then banded gas giants, rocky worlds, and small icy moons. Its memories are moons round
+it, in their kind's color. Pointing at a memory holds the orbits still, lights its links and names its neighbours;
+**Pause** at top right stops the spinning until you press **Spin** (remembered per vault). The project list on the left,
+or a click on a planet, brings that planet round to the front and lights it (click again to let go). Click a memory
+to open its note, drag to tilt, scroll to zoom, and type in **Find a memory** to bring one round to the front. Your
+own notes get a planet too. Obsidian asks once before running a plugin it did not install: **Settings → Community plugins → Turn on community
 plugins**, then enable **graphcraft brain**, and open it with the orbit button on the left or **Ctrl+P → Open memory
 black hole**. Obsidian's own graph view is colored by kind as well.
 
