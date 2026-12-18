@@ -134,8 +134,8 @@ doc's facts are retired with it. Only the doc's own record is retired; the same 
   2,000 files at most): a `graphcraft:` block in the YAML header with `nodes` (`Name: TYPE | description`), `links`
   (`Source predicate Target`) and `aliases` (`Name: alias`). Read by a small parser (standard library, no YAML).
 - **Key docs** (`CLAUDE.md`, `docs/**/*.md`, 20 at most): when the text's hash changed, capture's prompt worded for a
-  document (no title, no retire) goes to the extraction model, 5 docs a session start at most; a failed call leaves
-  the doc for the next one. With capture off, only front-matter is read.
+  document (no title, no retire) goes to the extraction model, 5 docs a session start at most; a reply that does not
+  parse gets one repair call, as a conversation's does; a failed call leaves the doc for the next one. With capture off, only front-matter is read.
 - Never the home folder or a drive root, so opening Claude in `~` reads nothing.
 
 ### 6. Worked files (`graph/files.py`)

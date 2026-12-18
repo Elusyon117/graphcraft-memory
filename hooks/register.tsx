@@ -360,7 +360,15 @@ async function learnDocs($: Engine, model: string, useModel: boolean, vault = fa
       }
       const replyFile = `${await dataDir($)}/tmp/doc-${Date.now()}.reply.txt`
       await $.fs.write(replyFile, reply.text)
-      const applied = await runPy($, 'docs.py', ['apply', file, replyFile, ...where], CAPTURE_TIMEOUT_MS)
+      let applied = await runPy($, 'docs.py', ['apply', file, replyFile, ...where], CAPTURE_TIMEOUT_MS)
+      // A reply that does not parse gets one repair call, as a conversation's does (it failed 9 times by 2026-12-18).
+      if (typeof applied?.error === 'string' && /JSON|no JSON object/.test(applied.error)) {
+        const fixed = await $.model.complete({ model, system: FIX_JSON_SYSTEM, prompt: `Parse error: ${applied.error}\n\n${reply.text}`, maxTokens: EXTRACT_MAX_TOKENS })
+        if (fixed.isAnswered) {
+          await $.fs.write(replyFile, fixed.text)
+          applied = await runPy($, 'docs.py', ['apply', file, replyFile, ...where], CAPTURE_TIMEOUT_MS)
+        }
+      }
       if (!applied || typeof applied.error === 'string') {
         failed.push(`${name(file)}: ${String(applied?.error ?? 'apply gave no answer')}`)
         continue

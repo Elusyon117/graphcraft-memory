@@ -47,7 +47,8 @@ const PAIR = {
   into: { id: 'n2', name: 'Warm recall process', type: 'DECISION', facts: 2 },
 }
 
-function engine(on: Parameters<Parameters<typeof test>[1]>[1], calls: string[][], kept?: Map<string, unknown>, env: Record<string, string> = {}) {
+function engine(on: Parameters<Parameters<typeof test>[1]>[1], calls: string[][], kept?: Map<string, unknown>, env: Record<string, string> = {},
+  answers: Record<string, () => unknown> = {}) {
   let merged = false
   on('command.register', () => ({ value: undefined }))
   on('tool.register', (_, e) => ({ value: { tool: `mcp__graphcraft-memory__${e.name}` } }))
@@ -88,7 +89,8 @@ function engine(on: Parameters<Parameters<typeof test>[1]>[1], calls: string[][]
   on('process.run', (_, e) => {
     calls.push([...e.argv])
     const argv = e.argv.join(' ')
-    const out = argv.includes('--version') ? '' : argv.includes('recall.py') ? RECALL
+    const own = Object.keys(answers).find(k => argv.includes(k)) // a test's own answer for one script call
+    const out = own ? answers[own]!() : argv.includes('--version') ? '' : argv.includes('recall.py') ? RECALL
       : argv.includes('clawd.py') ? CLAWD
       : argv.includes('locate.py list') ? { files: [{ id: 'f9', name: 'M80 hull model', status: 'notfile' }, { id: 'f1', name: 'store.py', status: 'live' }] }
       : argv.includes('locate.py retype') ? { merged: 'M80 hull model', into: 'M80 hull model', facts: 2, merge: 8 }
@@ -531,6 +533,27 @@ test('a doc that fails to read says why in a toast', { options: { captureEvery: 
   await new Promise(done => setTimeout(done, 30))
   expect(calls.some(c => c.join(' ').includes('docs.py apply'))).toBe(false)
   expect(calls.some(c => c[0] === 'toast' && c[1]!.includes('could not read CLAUDE.md: model aborted'))).toBe(true)
+})
+
+test('a doc reply that does not parse gets one repair call, then saves', { options: { captureEvery: 0 } }, async ($, on) => {
+  const calls: string[][] = []
+  let applies = 0
+  engine(on, calls, undefined, {}, {
+    'docs.py apply': () => (++applies === 1 ? { error: "JSONDecodeError: Expecting ',' delimiter: line 1 column 20" } : { file: 'Campfires/CLAUDE.md', facts: 3, retired: 0, dropped: [] }),
+  })
+  const systems: string[] = []
+  on('model.complete', (_, e) => {
+    systems.push(String((e as { system: string }).system))
+    return { value: { isAnswered: true, text: '{"nodes": [], "edges": []}', usage: {} } as never }
+  })
+  await $.session.start({ cwd: 'C:/mods/Campfires', surface: 'terminal', isInteractive: true })
+  await new Promise(done => setTimeout(done, 40))
+  // The project's doc: once broken, once repaired (the vault's own notes are read after it, with --vault).
+  expect(calls.filter(c => c.join(' ').includes('docs.py apply') && !c.includes('--vault')).length).toBe(2)
+  expect(systems.some(t => t.includes('does not parse'))).toBe(true) // the repair call
+  expect(calls.some(c => c[0] === 'toast' && c[1]!.includes('could not read'))).toBe(false)
+  // The repaired doc's 3 facts with the 2 front-matter facts the same pass read.
+  expect(calls.some(c => c[0] === 'toast' && c[1]!.includes('+5 facts from 2 project docs'))).toBe(true)
 })
 
 test('Projects lists every project; Open shows its memories; Drop asks first, and Undo brings it back', { options: { capture: false } }, async ($, on) => {
