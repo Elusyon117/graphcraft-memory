@@ -201,6 +201,7 @@ def notes(db) -> tuple:
             mirror = "/".join(parts) + "/" if parts else ""
         return f"{ROOT}/{n['project']}/{folder}/{mirror}{n['file']}.md"
 
+    fixes = [(s_, p_) for s_, p_, *_ in edges if p_ == "fixed_by"]
     files, index = {}, {"guides": {}, "notes": {}}
     by_project = {}
     for i, n in nodes.items():
@@ -210,6 +211,8 @@ def notes(db) -> tuple:
             head.append("aliases: [" + ", ".join(_yaml(a) for a in sorted(aliases[i])) + "]")
         if i in gone:
             head.append("status: gone")
+        elif n["type"] in ("PROBLEM", "CRASH_FAMILY"):  # the galaxy draws open problems differently from fixed ones
+            head.append("status: " + ("fixed" if any(e[0] == i and e[1] == "fixed_by" for e in fixes) else "open"))
         head.append("---")
         own_guide = n["type"] == "PROJECT" and n["pid"] == i
         trail = f"{_link_to(page_stem(n['project']))} › {_link_to(guide(n['project'], sub[1]))}" if not own_guide else ""

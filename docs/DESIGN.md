@@ -213,10 +213,19 @@ until set), after a capture that saved facts and at the end of session start. Cl
   the map's colors), the person's own groups kept after ours; and the **graphcraft brain** plugin
   (`obsidian/graphcraft-brain/`, plain JS, no build, no network) is copied to `.obsidian/plugins/` with a `data.json` of the colors. Only changed files
   are written. Obsidian asks the person to enable it; nothing turns it on for them.
-- The black hole (the plugin keeps its id, `graphcraft-brain`): a flat accretion disk of particles hotter and denser
-  inward, turning at Kepler speed (r^-1.5), around a black hole with a glowing edge. The disk's far half is also drawn
-  arched over the top of the hole (and faintly under it), a drawn stand-in for lensing, strongest edge-on. Drawn on a
-  2D canvas with a perspective projection; quiet links are drawn before the hole so it covers them.
+- The galaxy (the plugin keeps its id, `graphcraft-brain`): two levels drawn on a 2D canvas with a perspective
+  projection, yaw and pitch (left-drag), a pan (right- or shift-drag) and a zoom (wheel). The galaxy: the User as a
+  bright core, two log-spiral arms of background stars, a star system per project on the arms (biggest nearest the
+  core, its star sized by its memories, its hue from its name). A click flies in (0.7 s: the galaxy grows round the
+  system and fades as the system fades in). A solar system: the project's own note is the sun; around it, by kind,
+  ringed planets (projects put inside it), planets (decisions), red planets (problems; `status: open` from the vault
+  pulses, fixed is green), the asteroid belt (files), small bodies and icy bodies far out (unlinked tools and concepts;
+  preferences and people); a tool or concept linked to a planet is that planet's moon. Several planets share an orbit,
+  evenly spaced; inner orbits turn faster. Orbits hold while something is pointed at or selected.
+- The details panel reads the note's first paragraph (Obsidian's cached read) and lists its links, each flying to its
+  memory (into its system if need be). The legend is also the filters by kind, plus only open problems. Pause and the
+  orbit speed are kept per vault (Obsidian's local storage). Search suggests every name (a datalist) and goes to a
+  memory, or flies into a project by name.
 - Notes, `kind`, `project` and links come from Obsidian's metadata cache, so it follows the vault on change. Each
   project is a planet (radius 0.035 + 0.1·sqrt(count/largest)); its look follows its size: 150+ memories a ringed giant,
   30+ a banded gas giant, 5+ rocky with craters, fewer an icy moon; its hue comes from its name, its lit side faces the

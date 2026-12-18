@@ -1,4 +1,4 @@
-// The memory black hole's geometry, outside Obsidian. Run: node tests/test_brain.js
+// The memory galaxy's layout, outside Obsidian. Run: node tests/test_brain.js
 'use strict'
 const assert = require('assert')
 const fs = require('fs')
@@ -6,42 +6,44 @@ const path = require('path')
 
 const src = fs.readFileSync(path.join(__dirname, '..', 'obsidian', 'graphcraft-brain', 'main.js'), 'utf8')
 const mod = { exports: {} }
-new Function('require', 'module', src)(() => ({ Plugin: class {}, ItemView: class {} }), mod)
-const { diskCloud, place, project, at } = mod.exports
+new Function('require', 'module', src)(() => ({ Plugin: class {}, ItemView: class {}, setIcon: () => {} }), mod)
+const { galaxyStars, placeSystems, placeSystem, groupOf, project } = mod.exports
 
-const disk = diskCloud(3000)
-assert.strictEqual(disk.length, 3000)
-assert.deepStrictEqual(diskCloud(50), diskCloud(50), 'the same disk every time')
-assert(disk.every(p => p.r >= 0.5 && p.r <= 2.01 && Math.abs(p.y) < 0.2), 'a flat disk outside the hole')
-assert(disk.filter(p => p.r < 1).length > disk.filter(p => p.r > 1.5).length, 'denser toward the hole')
+const stars = galaxyStars(2000)
+assert.strictEqual(stars.length, 2000)
+assert.deepStrictEqual(galaxyStars(40), galaxyStars(40), 'the same galaxy every time')
+assert(stars.filter(s => s.r < 1).length > 200, 'a bright core')
 
-const nodes = []
-const sizes = [['big', 300], ['mid', 60], ['rock', 12], ['a', 2], ['b', 2], ['c', 1], ['d', 1], ['e', 1]]
-for (const [proj, count] of sizes) for (let i = 0; i < count; i++) nodes.push({ project: proj })
-const user = { project: 'big', center: true }
-nodes.push(user)
-const planets = place(nodes)
-assert.deepStrictEqual([...planets.keys()], sizes.map(s => s[0]), 'one planet per project, biggest first')
-assert(nodes.every(n => n.center || [n.lr, n.la, n.ly].every(Number.isFinite)), 'every memory a moon of its planet')
-assert(nodes.filter(n => !n.center).every(n => planets.get(n.project) === n.planet), 'moons go round their own planet')
-assert.strictEqual(at(user).x + at(user).y + at(user).z, 0, 'the User at the centre of the hole')
-const ps = [...planets.values()]
-assert(ps.every((p, i) => i === 0 || p.size <= ps[i - 1].size), 'a bigger project makes a bigger planet')
-assert.deepStrictEqual(ps.map(p => mod.exports.planetLook(p.count, p.name).type),
-  ['ringed', 'gas', 'rocky', 'icy', 'icy', 'icy', 'icy', 'icy'], 'the kind of planet follows its size')
-// Planets never touch: on different orbits their clouds stay apart; on one orbit they keep their spacing.
-for (const p of ps) for (const q of ps) {
-  if (p === q) continue
-  if (p.r === q.r) {
-    const apart = 2 * p.r * Math.abs(Math.sin((p.a - q.a) / 2))
-    assert(apart > p.cloud + q.cloud, `${p.name} and ${q.name} share an orbit too closely`)
-  } else assert(Math.abs(p.r - q.r) > p.cloud + q.cloud, `${p.name} and ${q.name} orbits overlap`)
-}
-assert(ps.some((p, i) => ps.some((q, j) => i !== j && p.r === q.r)), 'small planets share orbits')
+// Systems: biggest nearest the core, on the arms.
+const systems = [{ name: 'big' }, { name: 'mid' }, { name: 'small' }]
+placeSystems(systems)
+assert(systems.every((s, i) => i === 0 || s.r > systems[i - 1].r), 'biggest project nearest the core')
 
-const view = { yaw: 0, pitch: 0, dist: 6, scale: 200, cx: 100, cy: 50 }
+// Kinds to bodies.
+assert.deepStrictEqual(['decision', 'problem', 'file', 'concept', 'tool', 'preference', 'person', 'project'].map(groupOf),
+  ['decisions', 'problems', 'files', 'tools', 'tools', 'people', 'people', 'projects'])
+
+// A solar system: every memory placed; a concept linked to a decision is its moon; files in one belt.
+const n = (name, kind, deg = 1) => ({ name, kind, deg })
+const dec = n('Linked layer', 'decision', 5), prob = n('Sit crash', 'problem', 3), sub = n('newmods', 'project', 4)
+const moon = n('Zone Kit', 'concept'), lonely = n('Stray idea', 'concept')
+const files = [n('a.py', 'file'), n('b.py', 'file')], pref = n('Short replies', 'preference')
+const members = [dec, prob, sub, moon, lonely, ...files, pref]
+const links = new Map([[moon, new Set([dec])], [dec, new Set([moon])]])
+const sys = { name: 'Campfires', members, sunR: 0.3 }
+placeSystem(sys, links)
+assert.strictEqual(moon.host, dec, 'a concept linked to a decision orbits it as a moon')
+assert(dec.moons.includes(moon))
+assert.strictEqual(lonely.host, undefined, 'a concept linked to no planet is a small body of its own')
+assert(members.every(m => m.host || Number.isFinite(m.orbit)), 'every memory placed')
+assert.strictEqual(sub.look, 'ringed')
+assert(files.every(f => f.look === 'asteroid' && Math.abs(f.orbit - files[0].orbit) < 0.4), 'files in one belt')
+assert(pref.orbit > files[0].orbit && pref.orbit > dec.orbit, 'preferences far out')
+assert(sys.reach > pref.orbit, 'the view fits the whole system')
+
+const view = { yaw: 0, pitch: 0, dist: 14, scale: 80, cx: 100, cy: 50, px: 7, py: -3 }
 const s = project({ x: 0, y: 0, z: 0 }, view)
-assert.deepStrictEqual([s.sx, s.sy], [100, 50], 'the centre projects to the middle')
+assert.deepStrictEqual([s.sx, s.sy], [107, 47], 'the centre projects to the middle, moved by the pan')
 
 // Obsidian calls these on every view itself; a method of ours with one of these names breaks the view (load() did).
 const OBSIDIAN = ['load', 'unload', 'onload', 'onunload', 'onOpen', 'onClose', 'open', 'close', 'setState', 'getState',

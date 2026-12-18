@@ -169,17 +169,18 @@ start, notes you wrote or changed are read like project docs (a `graphcraft:` he
 model, 5 a session start). Their facts belong to no project, and deleting a note takes its facts back out. `/graph-vault now` writes it now,
 `/graph-vault off` stops (the notes stay).
 
-**The memory black hole.** graphcraft also puts a small Obsidian plugin in the vault, **graphcraft brain**: your
-memories as a black hole with a glowing accretion disk, the far side of the disk bending over the top of the hole, and
-you, the User, at its center. Each project is a planet circling it, named, and sized by how many memories it holds:
-the biggest are ringed giants, then banded gas giants, rocky worlds, and small icy moons. Its memories are moons round
-it, in their kind's color. Pointing at a memory holds the orbits still, lights its links and names its neighbours;
-**Pause** at top right stops the spinning until you press **Spin** (remembered per vault). The project list on the left,
-or a click on a planet, brings that planet round to the front and lights it (click again to let go). Click a memory
-to open its note, drag to tilt, scroll to zoom, and type in **Find a memory** to bring one round to the front. Your
-own notes get a planet too. Obsidian asks once before running a plugin it did not install: **Settings → Community plugins → Turn on community
-plugins**, then enable **graphcraft brain**, and open it with the orbit button on the left or **Ctrl+P → Open memory
-black hole**. Obsidian's own graph view is colored by kind as well.
+**The memory galaxy.** graphcraft also puts a small Obsidian plugin in the vault, **graphcraft brain**: your memory
+as a galaxy. You are its bright core; each project is a star system on the spiral arms, sized by its memories. Click
+one (or pick it in the list on the left) and the view flies into its solar system: the project is the sun, decisions
+are planets, problems red planets that pulse while open (green once fixed), files an asteroid belt, tools and concepts
+moons of the planet they belong to, preferences and people small icy bodies far out, and a project you put inside it
+a ringed planet. Click a body for its details on the right: what it is, its links (click one to fly there), **Open
+note**. Left-drag tilts, right-drag (or shift-drag) moves, the wheel zooms, double-click opens a note or goes back
+out, **Esc** closes the details and then returns to the galaxy, arrows turn, space pauses, **R** resets. The legend
+at the bottom left doubles as filters by kind, with **Only open problems**; **Pause**, an orbit speed slider and
+**Reset view** sit at top right, and **Find a memory** suggests names as you type and flies to the one you pick. Obsidian asks once before running a plugin it did not install: **Settings → Community plugins → Turn on community
+plugins**, then enable **graphcraft brain**, and open it with the sparkles button on the left or **Ctrl+P → Open memory
+galaxy**. Obsidian's own graph view is colored by kind as well.
 
 ## The Memory pane
 
@@ -293,7 +294,7 @@ the campfire" brings them back. To make your own mod a feeder, see [docs/DESIGN.
 ```bash
 py -3 -I tests/test_graph.py            # each tests/test_*.py runs on its own
 claude plugin test .                    # the hook tests
-node tests/test_brain.js                # the memory black hole's geometry
+node tests/test_brain.js                # the memory galaxy's layout
 claude --plugin-dir .                   # a session with the mod loaded from this folder
 py -3 -I docs/images/make_images.py     # remake the README pictures (headless Edge or Chrome)
 ```
