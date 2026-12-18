@@ -1304,6 +1304,9 @@ export const register: Register = (on, options) => {
             `${plural(pr.facts, 'memory')} · ${savedAgo(pr.at)}`,
             <Box flexDirection="column" rowGap="xs">
               {pr.description ? <Text size="footnote" wrap="wrap">{pr.description}</Text> : null}
+              <Text size="caption" dimColor wrap="wrap">
+                {pr.folder ? `Folder: ${slash(pr.folder)}${pr.folderHere ? '' : ' (not on this PC)'}` : 'Folder: none known (only talked about, never opened)'}
+              </Text>
               {shown === `tag:pr:${pr.id}` && (
                 <Box flexDirection="column" rowGap="xs">
                   <el.Input key="tag-input" label="Tag" value={pr.tag ?? ''} placeholder="Tag, e.g. gaming" submitLabel="save"

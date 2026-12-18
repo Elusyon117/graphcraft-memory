@@ -444,7 +444,8 @@ def enrich(db: sqlite3.Connection, facts: list) -> list:
                          (f["source_id"], f["predicate"], f["target_id"])).fetchone()
         if "at" not in f:
             f["at"] = round(row[0] or 0)
-        pid = _owner(db, f["source_id"], owners) or _owner(db, f["target_id"], owners)
+        own = project_owners(db)
+        pid = own.get(f["source_id"]) or own.get(f["target_id"]) or ""
         f["project"], f["tag"], f["color"] = "", "", ""
         if pid:
             label = labels.get(pid) or {}
@@ -456,20 +457,109 @@ def enrich(db: sqlite3.Connection, facts: list) -> list:
     return facts
 
 
-def _owner(db: sqlite3.Connection, eid: str, memo: dict) -> str:
-    """The one project a node belongs to: itself if a PROJECT, else the only PROJECT or PERSON it links to, when
-    that is a project (pane.py's project rule: a tool two projects use belongs to neither alone)."""
-    if eid not in memo:
-        own = db.execute("SELECT type FROM entities WHERE id=?", (eid,)).fetchone()
-        if own and own[0] == "PROJECT":
-            memo[eid] = eid
+# ---- Which project each memory belongs to, and where each project lives on disk. One rule for the pane, the map,
+# the Obsidian vault and its black hole, so they always agree.
+_owners_cache: list = [None, None, None]  # (graph state, owners, folders)
+TEMP_PARTS = ("\\appdata\\local\\temp", "\\scratch-workspaces\\", "\\claude-data\\", "/tmp/")
+
+
+def _graph_state(db: sqlite3.Connection) -> tuple:
+    return db.execute("SELECT COUNT(*), MAX(created), MAX(retired), (SELECT COUNT(*) FROM entities)"
+                      " FROM relations").fetchone()
+
+
+def _projects_named(db: sqlite3.Connection, folder: str, memo: dict) -> list:
+    """PROJECT nodes named like a folder (by its last part, or an alias), as recall.project_seed does."""
+    name = normalise(Path(folder).name) if folder else ""
+    if name not in memo:
+        memo[name] = [r[0] for r in db.execute(
+            "SELECT id FROM entities WHERE type='PROJECT' AND norm=? UNION SELECT a.entity_id FROM aliases a"
+            " JOIN entities e ON e.id=a.entity_id WHERE e.type='PROJECT' AND a.norm=?", (name, name))] if name else []
+    return memo[name]
+
+
+def project_owners(db: sqlite3.Connection) -> dict:
+    """{node id: PROJECT id, or "" for Shared}, for every node in a live fact:
+    1. a PROJECT is its own; 2. a node linked to exactly one project is that project's (a Glovebox decision is
+    Glovebox's, wherever the session ran); 3. linked to several, the one among them whose folder most of its facts
+    were said in, else Shared; 4. linked to none, the project whose folder most of its facts were said in, if that
+    folder is a project's, else Shared. People, preferences and global facts are Shared unless linked to one project."""
+    state = _graph_state(db)
+    if _owners_cache[0] == state:
+        return _owners_cache[1]
+    types = {i: (t, sc) for i, t, sc in db.execute("SELECT id, type, scope FROM entities")}
+    linked, votes, named = {}, {}, {}
+    for s, t, folder in db.execute("SELECT r.source_id, r.target_id, o.project FROM relations r"
+                                   " JOIN origins o ON o.id=r.origin_id WHERE r.retired IS NULL"):
+        for a, b in ((s, t), (t, s)):
+            linked.setdefault(a, set())
+            if types.get(b, ("",))[0] == "PROJECT":
+                linked[a].add(b)
+            for pid in _projects_named(db, folder, named):
+                votes.setdefault(a, {}).setdefault(pid, 0)
+                votes[a][pid] += 1
+    out = {}
+    for node, direct in linked.items():
+        typ, scope = types.get(node, ("", ""))
+        v = votes.get(node, {})
+        best = lambda among: max(sorted(among), key=lambda p: v.get(p, 0)) if among and any(v.get(p) for p in among) else ""
+        if typ == "PROJECT":
+            out[node] = node
+        elif len(direct) == 1:
+            out[node] = next(iter(direct))
+        elif direct:
+            out[node] = best(direct)
+        elif typ in ("PERSON", "PREFERENCE") or scope == "global":
+            out[node] = ""
         else:
-            near = db.execute(
-                "SELECT DISTINCT e.id, e.type FROM relations r JOIN entities e ON e.id = CASE WHEN r.source_id=?"
-                " THEN r.target_id ELSE r.source_id END WHERE r.retired IS NULL AND (r.source_id=? OR r.target_id=?)"
-                " AND e.type IN ('PROJECT', 'PERSON') LIMIT 2", (eid, eid, eid)).fetchall()
-            memo[eid] = near[0][0] if len(near) == 1 and near[0][1] == "PROJECT" else ""
-    return memo[eid]
+            out[node] = best(set(v))
+    _owners_cache[:] = [state, out, None]
+    return out
+
+
+def project_folders(db: sqlite3.Connection) -> dict:
+    """{PROJECT id: its folder on this PC, or ""}: where sessions about it ran, or a folder of that name next to one
+    they ran in (claude-mods/zonecraft beside claude-mods/graphcraft-memory). An existing folder beats a missing one,
+    and a real one beats a temporary copy (a scratch workspace, AppData temp)."""
+    state = _graph_state(db)
+    if _owners_cache[0] == state and _owners_cache[2] is not None:
+        return _owners_cache[2]
+    project_owners(db)  # same cache line
+    folders = [r[0] for r in db.execute("SELECT DISTINCT project FROM origins WHERE project != ''")]
+    names = {}
+    for pid, name in db.execute("SELECT id, name FROM entities WHERE type='PROJECT'"):
+        names[pid] = {normalise(name)} | {a for (a,) in db.execute("SELECT norm FROM aliases WHERE entity_id=?", (pid,))}
+    uses = {f: n for f, n in db.execute("SELECT o.project, COUNT(*) FROM relations r JOIN origins o ON o.id=r.origin_id"
+                                        " WHERE o.project != '' GROUP BY o.project")}
+    listing = {}  # parent folder -> {normalised child name: path}, each read once
+    def children(parent):
+        if parent not in listing:
+            try:
+                listing[parent] = {normalise(c.name): str(c) for c in Path(parent).iterdir() if c.is_dir()}
+            except OSError:
+                listing[parent] = {}
+        return listing[parent]
+    parents = {str(q) for f in folders for q in list(Path(f).parents)[:2]}
+    def rank(f):
+        low = os.path.normcase(f).replace("/", "\\")
+        return (Path(f).is_dir(), not any(t in low for t in TEMP_PARTS), uses.get(f, 0), -len(f))
+    out = {}
+    for pid, norms in names.items():
+        cands = {f for f in folders if normalise(Path(f).name) in norms}
+        cands |= {c[n] for q in parents for n in norms if n in (c := children(q))}
+        out[pid] = max(cands, key=rank) if cands else ""
+    # A folder from the other PC (F:\Minecraft\_test\recipe_dump) found here under the folder its parent project
+    # is at on this PC (C:\Users\diego\Minecraft\_test\recipe_dump).
+    here = {normalise(Path(f).name): f for f in out.values() if f and Path(f).is_dir()}
+    for pid, f in out.items():
+        if f and not Path(f).is_dir():
+            for anc in Path(f).parents:
+                moved = here.get(normalise(anc.name))
+                if moved and anc.name and (Path(moved) / Path(f).relative_to(anc)).is_dir():
+                    out[pid] = str(Path(moved) / Path(f).relative_to(anc))
+                    break
+    _owners_cache[2] = out
+    return out
 
 
 def _origin_text(db: sqlite3.Connection, origin_id: int) -> str:
@@ -483,6 +573,27 @@ def _origin_text(db: sqlite3.Connection, origin_id: int) -> str:
         return f"session {title}" if title else f"session {ref[:8]}"
     name = ref.replace("\\", "/").rsplit("/", 1)[-1]
     return f"file {name}" if kind == "file" else name
+
+
+_index_cache: list = [None, {}]
+
+
+def vault_note(kind: str, key: str) -> str:
+    """The full path of a project's guide (kind "projects", key a PROJECT id) or a memory's note (kind "notes", key a
+    node id) in the Obsidian vault, from the index graph/vault.py writes; "" when the vault is off or has none."""
+    path = db_path().parent / "vault-index.json"
+    try:
+        stamp = path.stat().st_mtime_ns
+    except OSError:
+        return ""
+    if _index_cache[0] != stamp:
+        try:
+            _index_cache[:] = [stamp, json.loads(path.read_text(encoding="utf-8"))]
+        except (OSError, ValueError):
+            _index_cache[:] = [stamp, {}]
+    idx = _index_cache[1]
+    rel = (idx.get(kind) or {}).get(key, "")
+    return str(Path(idx["root"]) / rel) if rel and idx.get("root") else ""
 
 
 def project_tags() -> dict:

@@ -232,7 +232,7 @@ class BrainView extends ItemView {
     const byPath = new Map()
     for (const f of this.app.vault.getMarkdownFiles()) {
       const fm = this.app.metadataCache.getFileCache(f)?.frontmatter || {}
-      if (f.basename === 'Home' && fm.generated) continue
+      if (fm.generated && (f.basename === 'Home' || fm.kind === 'guide' || fm.kind === 'session')) continue // guides and sessions are not memories
       const kind = String(fm.kind || 'note').toLowerCase()
       byPath.set(f.path, {
         path: f.path, name: f.basename, kind, deg: 0,

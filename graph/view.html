@@ -234,12 +234,14 @@ function rebuild() {
   if (!DATA.nodes.length) showEmpty();
 }
 
-// Each node's band: the one project all its facts come from, else Shared (used across projects, or the user).
+// Each node's band: its project's folder from view.py (the pane's and vault's rule); for an older export, the one
+// project all its facts come from, else Shared (used across projects, or the user).
 function homeBands() {
   const projs = new Map();
   edges.forEach(e => e.origins.forEach(o => [e.a, e.b].forEach(n => {
     if (!projs.has(n.id)) projs.set(n.id, new Set()); if (o.project) projs.get(n.id).add(o.project); })));
-  nodes.forEach(n => { const ps = [...(projs.get(n.id) || [])];
+  nodes.forEach(n => { if (n.band !== undefined) return;  // view.py gives each node its project (store.project_owners)
+    const ps = [...(projs.get(n.id) || [])];
     n.band = n.type === 'PERSON' ? SHARED : ps.length === 1 ? ps[0] : ps.length ? SHARED : (n.scope && n.scope !== 'global' ? n.scope : SHARED);
     if (n.root && DATA.projects.includes(n.root)) n.band = n.root; });  // a file sits in the folder it really is in
   const count = new Map(); nodes.forEach(n => count.set(n.band, (count.get(n.band) || 0) + 1));

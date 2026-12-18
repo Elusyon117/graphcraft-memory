@@ -44,6 +44,13 @@ def export(db) -> dict:
             if n["id"] in where:
                 n["status"], n["root"] = where[n["id"]]
     projects = sorted({e["project"] for e in edges if e["project"]})
+    # Each node's band, by the one rule the pane and the vault use: its project's folder (or name, when memory knows
+    # no folder for it), "" for Shared.
+    owners, folders = store.project_owners(db), store.project_folders(db)
+    pnames = {i: n for i, n in db.execute("SELECT id, name FROM entities WHERE type='PROJECT'")}
+    for n in nodes:
+        pid = owners.get(n["id"], "")
+        n["band"] = (folders.get(pid) or pnames.get(pid, "")) if pid else ""
     # The person's project tags (tags.json, by PROJECT node): on those nodes, and on each project folder's band.
     labels = store.project_tags()
     for n in nodes:
@@ -51,6 +58,9 @@ def export(db) -> dict:
         if label:
             n["tag"], n["color"] = label.get("tag", ""), label.get("color", "")
     tags = {}
+    for pid, f in folders.items():  # bands keyed by a project's folder (or name) carry its tag
+        if labels.get(pid) and (f or pnames.get(pid)):
+            tags[f or pnames[pid]] = {"tag": labels[pid].get("tag", ""), "color": labels[pid].get("color", "")}
     for path in projects:
         label = next((labels[i] for i in sorted(recall.project_seed(db, path)) if i in labels), None)
         if label:

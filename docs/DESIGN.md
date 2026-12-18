@@ -184,15 +184,27 @@ leaving out gone files; then the decisions, problems and crashes linked to the f
 ### 9. Obsidian vault (`graph/vault.py`)
 One-way, by code: the graph written as notes into the folder `/graph-vault` names (kept in `<data>/vault.json`, off
 until set), after a capture that saved facts and at the end of session start. Claude never reads it back.
-- Under `<vault>/graphcraft-memory/`: `Home.md`; `<project>/<project>.md` (the PROJECT node's note when there is one,
-  with pane.py's open problems and latest decisions, then every note in the project); `<project>/<Kind>/<name>.md`
-  per node with a live fact, filed under the folder most of its facts were said in (`Shared` when none).
-- Front-matter: `generated: graphcraft-memory`, kind, project, first saved, aliases, the project tag, `status: gone`.
-  Body: description, `## Links` and `## Linked from` (predicate, `[[note]]`, source, date), `## Sources`.
-- File names are unique across the vault (` (kind)`, then an id, added on a clash), so a `[[link]]` means one note;
+- Under `<vault>/graphcraft-memory/` (ICM's layout: every folder opens with a generated guide):
+  `Home.md` (a row per project: memories, open problems, folder); `<project>/<project>.md`, the project's guide (the
+  PROJECT node's note when there is one: what it is, its folder, what each folder holds with counts, open problems,
+  latest decisions and sessions, under 150 lines); numbered folders `1 Decisions`, `2 Problems`, `3 Files`,
+  `4 Tools and concepts`, `5 Sessions`, `6 Preferences and people`, each with a guide `<project> · <folder>.md`
+  (newest first, 120 rows at most; Problems open then fixed with what fixed them; Files grouped by directory). A node
+  goes to its project by `store.project_owners` (`Shared` for none); a FILE's note sits under `3 Files/` in its own
+  directories (`src/anim.py` → `3 Files/src/anim.py.md`). `5 Sessions/` has one note per session origin with live facts
+  (its date, title, folder, what it decided, the problems and files it touched, everything it saved), filed under the
+  project most of what it saved belongs to; a memory's sources link to these.
+- `<data>/vault-index.json`: the vault root, each project's guide (by PROJECT id) and each node's note.
+  `store.vault_note` reads it: recall's project brief adds `Project guide: <path>`, and `memory_search` adds the notes
+  of what it found. Claude may open them; recall itself still reads only the graph.
+- Front-matter: `generated: graphcraft-memory`, kind (`guide` and `session` for those notes), project, first saved,
+  aliases, the project tag and `folder` on a project's guide, `status: gone`. Body: a trail to its project's and
+  folder's guides, description, `## Links` and `## Linked from` (predicate, `[[note]]`, source, date), `## Sources`.
+- File names are unique across the vault (a file by its own name first, else its path; ` (kind)`, then an id, on a
+  clash), so a `[[link]]` means one note;
   a name's `/ : * ? " < > | # ^ [ ]` become `-`, and the real name stays as the link's shown text.
 - Only notes whose text changed are written; generated notes no longer made are removed. Anything without the
-  `generated` mark is never written or removed. About 2.5 s for 750 notes.
+  `generated` mark is never written or removed. About 6 s for 880 notes.
 - The person's own notes (every other `.md` in the vault, dot folders skipped) are learned at session start like
   project docs (section 5, `docs.py --vault`): front-matter at once, changed text through the model, MAX_JOBS a start.
   Origin project `""`: a personal note may be about anything, so recall ranks its facts like global ones.
@@ -230,6 +242,19 @@ Replaces auto-compact with a handoff at a turn boundary. In the hook, module var
 - **Guards:** once per session (`compacted:<session>` in the store); at most 2 in a row without a message of the
   person's; off while `CLAUDE_CODE_PLUGIN_DIRS` names auto-handoff (one toast says why). Any failure leaves the
   session going as it is.
+
+### 11. Which project a memory belongs to (`store.project_owners`, `store.project_folders`)
+One rule for the pane, the map, the vault and its black hole, so they agree. Per node in a live fact: a PROJECT is its
+own; linked to exactly one PROJECT, that one (a Glovebox decision is Glovebox's wherever the session ran); linked to
+several, the one among them whose folder most of its facts were said in, else none; linked to none, the project whose
+folder most of its facts were said in (a session folder maps to a PROJECT by its last part or an alias, like
+`recall.project_seed`), else none. PERSON, PREFERENCE and global nodes are nobody's unless linked to one project. Cached
+by the graph's state (counts and newest timestamps); about 30 ms to compute.
+A project's folder: the session folders named like it, and folders of that name beside or one up from any session
+folder (`claude-mods/zonecraft` beside `claude-mods/graphcraft-memory`); an existing folder beats a missing one, a real
+one a temporary copy (AppData temp, scratch workspaces), then the most used. A folder from the other PC is found here
+under the folder its parent project has on this PC (`F:\Minecraft\x` → `C:\Users\diego\Minecraft\x`), else kept and
+marked "not on this PC". The pane shows it on each project; the vault on its guide and Home.
 
 ## Settings (the user's tuning)
 

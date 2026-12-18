@@ -14,7 +14,8 @@ r"""Data for the memory pane and the session brief. No model here, like recall (
                                                          saved under this session (so undo takes it back out)
 
 - learned: the facts the newest captured session added that are still live, with its session id (for undo).
-- problems: PROBLEM nodes within 2 links of this folder's PROJECT node; fixed when one has a live fixed_by link.
+- problems: the PROBLEM nodes that are this folder's project's memories (store.project_owners); fixed when one
+  has a live fixed_by link.
 - brief: one line, "Last time in Campfires: <newest decision> · 1 open problem · 2 decisions"; empty when this
   folder has no PROJECT node or nothing linked to it.
 Prints one JSON object; with no database yet it answers empty without creating one.
@@ -24,6 +25,7 @@ import json
 import os
 import sys
 import time
+from pathlib import Path
 from contextlib import closing
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -61,7 +63,7 @@ def project_view(db, cwd: str) -> dict:
     if not seeds:
         return {"project": "", "brief": "", "problems": [], "decisions": []}
     name = db.execute("SELECT name FROM entities WHERE id=?", (next(iter(sorted(seeds))),)).fetchone()[0]
-    ids = list(recall.walk(db, seeds, 2))
+    ids = sorted(set().union(*(_members(db, pid) for pid in seeds))) or sorted(seeds)  # its memories, by the shared rule
     marks = ",".join("?" * len(ids))
     near = db.execute(f"SELECT id, name, type FROM entities WHERE id IN ({marks})"  # noqa: S608
                       f" AND type IN ('PROBLEM', 'DECISION')", ids).fetchall()
@@ -118,20 +120,16 @@ FACT_COLS = ("SELECT es.name, r.predicate, et.name, r.source_id, r.target_id, MA
              " JOIN entities es ON es.id=r.source_id JOIN entities et ON et.id=r.target_id")
 
 
+def _members(db, pid: str) -> set:
+    """A project's memories: the nodes store.project_owners gives it (the rule the map and the vault use too)."""
+    return {n for n, p in store.project_owners(db).items() if p == pid}
+
+
 def _project_facts(db, pid: str) -> list:
-    """A project's memories: its own facts, and every fact of a node linked to it and to no other project (a
-    decision of Glovebox's is Glovebox's; a tool two projects use belongs to neither alone)."""
-    near = {r[0] for r in db.execute(
-        "SELECT CASE WHEN source_id=? THEN target_id ELSE source_id END FROM relations"
-        " WHERE retired IS NULL AND (source_id=? OR target_id=?)", (pid, pid, pid))}
-    own = {pid}
-    for n in near:
-        other = db.execute(
-            "SELECT 1 FROM relations r JOIN entities e ON e.id = CASE WHEN r.source_id=? THEN r.target_id"
-            " ELSE r.source_id END WHERE r.retired IS NULL AND (r.source_id=? OR r.target_id=?)"
-            " AND e.type IN ('PROJECT', 'PERSON') AND e.id != ? LIMIT 1", (n, n, n, pid)).fetchone()
-        if not other:
-            own.add(n)
+    """Every live fact of one of the project's memories."""
+    own = _members(db, pid)
+    if not own:
+        return []
     marks = ",".join("?" * len(own))
     rows = db.execute(f"{FACT_COLS} WHERE r.retired IS NULL AND (r.source_id IN ({marks}) OR r.target_id IN ({marks}))"
                       " GROUP BY r.source_id, r.predicate, r.target_id ORDER BY MAX(r.created) DESC",  # noqa: S608
@@ -167,13 +165,15 @@ def projects() -> dict:
     if db is None:
         return {"projects": []}
     with closing(db):
-        out, labels = [], tags()
+        out, labels, folders = [], tags(), store.project_folders(db)
         for pid, name, desc in db.execute("SELECT id, name, description FROM entities WHERE type='PROJECT'").fetchall():
             facts = _project_facts(db, pid)
             if facts:
                 label = labels.get(pid) or {}
-                out.append({"id": pid, "name": name, "description": desc, "facts": len(facts), "at": facts[0]["at"],
-                            "tag": label.get("tag", ""), "color": label.get("color", "")})
+                folder = folders.get(pid, "")
+                out.append({"id": pid, "name": name, "description": desc, "facts": len(_members(db, pid) - {pid}),  # its memories, not counting its own note
+                            "at": facts[0]["at"], "tag": label.get("tag", ""), "color": label.get("color", ""),
+                            "folder": folder, "folderHere": bool(folder) and Path(folder).is_dir()})
         out.sort(key=lambda p: -p["at"])
         return {"projects": out}
 

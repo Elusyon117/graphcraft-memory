@@ -62,6 +62,9 @@ def search(query: str, cwd: str = "", hops: int = 2) -> dict:
     if not out["facts"]:
         return {"facts": 0, "text": f"Nothing in memory matches {query!r}."}
     text = out["context"].replace(recall.HEADER, f"Memory facts linked to {query!r} (within {hops} links):", 1)
+    notes = [p for p in (store.vault_note("notes", i) for i in sorted(seeds)[:3]) if p]
+    if notes:  # the full note of each thing found, in the Obsidian vault
+        text += "\nTheir notes in the Obsidian vault: " + "; ".join(notes)
     return {"facts": out["facts"], "text": text, "triples": out["triples"]}
 
 
@@ -115,6 +118,8 @@ def main(argv=None) -> int:
                 with closing(db):
                     found = impact.impact(db, args.query.strip())
                 out = {"text": found.get("text") or f"{found['error']}. Name the file as memory knows it, e.g. graph/store.py."}
+        elif args.cmd == "search":
+            out = search(args.query, args.cwd, args.hops)
         else:
             out = remember(args.file, args.session, args.project)
     except Exception as e:  # one JSON answer either way, so the mod can hand Claude the reason

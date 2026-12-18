@@ -15,6 +15,10 @@ import vault  # noqa: E402
 VOCAB = store.load_vocabulary()
 
 
+def made_session(root):
+    return next(p.name for p in (root / "Campfires" / "5 Sessions").glob("*.md") if not p.name.startswith("Campfires ·"))  # the session, not the folder's guide
+
+
 class VaultTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -23,6 +27,7 @@ class VaultTest(unittest.TestCase):
         self.db = store.connect()
         proj = str(base / "Campfires")
         store.upsert(self.db, {
+            "scope": proj,  # as capture saves them: scoped to the folder the session ran in
             "nodes": [{"name": "Campfires", "type": "PROJECT"}, {"name": "Linked anim layer", "type": "DECISION",
                                                                  "description": "Sit animation on its own [[layer]]."},
                       {"name": "Sit crash", "type": "PROBLEM"}, {"name": "src/anim.py", "type": "FILE"},
@@ -43,15 +48,30 @@ class VaultTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_notes_links_and_own_notes(self):
-        out = vault.setup(str(self.where))
-        self.assertEqual(out["notes"], 6)  # 5 nodes and Home
+        vault.setup(str(self.where))
         root = self.where / "graphcraft-memory"
-        page = (root / "Campfires" / "Campfires.md").read_text(encoding="utf-8")
+        made = sorted(p.relative_to(root).as_posix() for p in root.rglob("*.md"))
+        self.assertEqual(made, sorted([
+            "Campfires/1 Decisions/Campfires · Decisions.md", "Campfires/1 Decisions/Linked anim layer.md",
+            "Campfires/2 Problems/Campfires · Problems.md", "Campfires/2 Problems/Sit crash.md",
+            "Campfires/3 Files/Campfires · Files.md", "Campfires/3 Files/src/anim.py.md",  # the project's own folders
+            "Campfires/4 Tools and concepts/Campfires · Tools and concepts.md", "Campfires/4 Tools and concepts/Zone Kit.md",
+            "Campfires/5 Sessions/Campfires · Sessions.md", f"Campfires/5 Sessions/{made_session(root)}",
+            "Campfires/Campfires.md", "Home.md"]))
+        page = (root / "Campfires" / "Campfires.md").read_text(encoding="utf-8")  # read me first
         self.assertIn("## Open problems\n- [[Sit crash]]", page)
-        self.assertIn("[[Linked anim layer]]", page)
-        note = (root / "Campfires" / "Decisions" / "Linked anim layer.md").read_text(encoding="utf-8")
+        self.assertIn("## Latest decisions\n- [[Linked anim layer]]", page)
+        self.assertIn("→ [[Campfires · Decisions]]", page)
+        self.assertIn("not on this PC", page)  # its folder is a made-up path
+        problems = (root / "Campfires" / "2 Problems" / "Campfires · Problems.md").read_text(encoding="utf-8")
+        self.assertIn("## Open (1)\n- [[Sit crash]]", problems)
+        note = (root / "Campfires" / "1 Decisions" / "Linked anim layer.md").read_text(encoding="utf-8")
         self.assertIn("kind: decision", note)
-        self.assertIn("about [[src-anim.py.md|src/anim.py]]", note)  # .md named, or Obsidian links to a .py file
+        self.assertIn("[[Campfires]] › [[Campfires · Decisions]]", note)  # where it sits
+        self.assertIn("about [[anim.py.md|src/anim.py]]", note)  # .md named, or Obsidian links to a .py file
+        self.assertIn("\\[\\[layer]]", note)  # "[[layer]]" in a description is text
+        home = (root / "Home.md").read_text(encoding="utf-8")
+        self.assertIn("| [[Campfires]] | 4 | 1 |", home)
         names = {p.name.lower() for p in root.rglob("*.md")}
         for p in root.rglob("*.md"):  # how Obsidian reads a link: a name with an extension is that file
             for target in re.findall(r"(?<!\\)\[\[([^\]|]+)", p.read_text(encoding="utf-8")):
@@ -60,7 +80,7 @@ class VaultTest(unittest.TestCase):
         self.assertEqual(vault.run()["written"], 0)  # nothing changed: nothing rewritten
 
         # A note no longer made is removed; one the person put in the folder is not; nor are their own notes.
-        stale, theirs = root / "Campfires" / "Tools" / "Old.md", root / "Campfires" / "Scratch.md"
+        stale, theirs = root / "Campfires" / "4 Tools and concepts" / "Old.md", root / "Campfires" / "Scratch.md"
         stale.write_text("---\n" + vault.MARK + "\n---\n", encoding="utf-8")
         theirs.write_text("my thoughts", encoding="utf-8")
         self.assertEqual(vault.run()["removed"], 1)

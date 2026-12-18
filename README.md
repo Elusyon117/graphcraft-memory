@@ -139,11 +139,29 @@ mod is loaded, which does the same job.
 ## In Obsidian
 
 `/graph-vault <folder>` writes your memory into that folder as Obsidian notes, then again after every session that
-saves facts and at each session start. In Obsidian, **Open folder as vault** and pick the folder. Under
-`graphcraft-memory/` you get a **Home** note linking every project, a page per project (its tag, open problems,
-latest decisions, and everything in it), and one note per memory, filed by kind, with its links as `[[links]]`, so
-backlinks, search and the graph view all work. A synced folder such as `%OneDrive%/graphcraft-vault` lets your other
-PC browse it too.
+saves facts and at each session start. In Obsidian, **Open folder as vault** and pick the folder. A synced folder
+such as `%OneDrive%/graphcraft-vault` lets your other PC browse it too.
+
+Every folder starts with a "read me first" note, written for you after each session:
+
+```
+graphcraft-memory/
+  Home.md                      every project: how many memories, open problems, its folder on disk
+  Minecraft/
+    Minecraft.md               read me first: what it is, its folder, what each folder holds,
+                               open problems, latest decisions and sessions
+    1 Decisions/               what was decided and why        (each folder has its own guide,
+    2 Problems/                open first, then fixed           e.g. "Minecraft · Problems")
+    3 Files/                   in the project's own folders (src/, config/…)
+    4 Tools and concepts/
+    5 Sessions/                one note per conversation: what it decided, fixed and saved
+    6 Preferences and people/
+  Shared/                      what belongs to no single project: the user, preferences, shared tools
+```
+
+Each memory is one note with its links as `[[links]]` and a line at the top saying where it sits, so backlinks,
+search and the graph view all work. Claude uses the guides too: the session's first message names the project's
+guide, and `memory_search` names the note of what it found.
 
 It is a copy for reading: Claude still recalls from the graph, and the next write overwrites edits to these notes.
 Notes of your own, anywhere else in the vault, are never touched, and memory learns from them: at each session
@@ -177,7 +195,9 @@ it (`# Gaming · fix the courier nest`). Five tabs, keys 1 to 5:
   reviewed**, **Undo session**; **Rename** names the session.
 - **Problems:** this project's problems as a list; open one to see what it is and what fixed it. **Start a fix** puts
   a prompt for it in the message box, for you to edit or send.
-- **Projects:** every project memory knows, as a list; open one to see what it is. **Add tag** gives it a tag and a
+- **Projects:** every project memory knows, as a list, with how many memories it holds and its folder on this PC
+  (or "not on this PC"); open one to see what it is. A memory belongs to the one project it is linked to, else to the
+  project whose folder it was learned in, else to no project; the map and Obsidian use the same rule, so all three agree. **Add tag** gives it a tag and a
   color (kept in `tags.json` beside the graph), **Memories** lists its memories to drop single ones, **Drop** drops the
   whole project (pressed twice; **Undo** brings it back).
 - **Duplicates:** one thing saved under two names. **Merge** or **Not the same**. Below them, **Not files?**: things

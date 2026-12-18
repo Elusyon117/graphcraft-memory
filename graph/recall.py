@@ -123,8 +123,12 @@ def project_brief(db, cwd: str) -> tuple:
         lines.append("Open problems: " + "; ".join(open_))
     if v["decisions"]:
         lines.append("Latest decisions: " + "; ".join(v["decisions"][:3]))
+    pid = sorted(project_seed(db, cwd))[0]
+    guide = store.vault_note("projects", pid)
+    if guide:  # the project's guide in the Obsidian vault: what it holds and where, for when recall is not enough
+        lines.append(f"Project guide: {guide}")
     text = "\n".join(lines)
-    return "p:" + sorted(project_seed(db, cwd))[0], text if len(text) <= BRIEF_CHARS else text[:BRIEF_CHARS - 1] + "…"
+    return "p:" + pid, text if len(text) <= BRIEF_CHARS else text[:BRIEF_CHARS - 1] + "…"
 
 
 def walk(db, seeds: set, hops: int, later: dict | None = None) -> dict:

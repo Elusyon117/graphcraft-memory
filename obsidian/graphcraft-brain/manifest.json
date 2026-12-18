@@ -1,7 +1,7 @@
 {
   "id": "graphcraft-brain",
   "name": "graphcraft brain",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "minAppVersion": "1.4.0",
   "description": "Your graphcraft-memory as a black hole: each project a planet circling it, sized by its memories, which orbit it as moons in their kind's colour. Click one to open its note.",
   "author": "graphcraft-memory",

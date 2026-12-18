@@ -57,6 +57,19 @@ class ToolsTest(unittest.TestCase):
         self.assertIn("Linked anim layer --[because]--> Post-process AnimBP swap crash", out["text"])
         self.assertNotIn("Zone Kit", out["text"])  # the project is not pulled in by a targeted search
 
+    def test_search_through_the_command_line(self):
+        """What the hook runs: plain search and impact search both answer with text (plain search was lost in 0.24.0)."""
+        import contextlib
+        import io
+        self.seed()
+        for argv in (["search", "Linked anim layer"], ["search", "--impact", "Linked anim layer"]):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                tools.main(argv)
+            out = json.loads(buf.getvalue())
+            self.assertNotIn("error", out, argv)
+            self.assertTrue(out["text"], argv)
+
     def test_search_by_words_when_no_name_matches(self):
         self.seed()
         out = tools.search("post-process swap")
