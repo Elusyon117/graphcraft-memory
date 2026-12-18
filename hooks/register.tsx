@@ -1229,7 +1229,7 @@ export const register: Register = (on, options) => {
             </Box>
             <Button label="Open map" variant="secondary" onPress={() => void runPy($, 'view.py', ['build', '--open'], CAPTURE_TIMEOUT_MS)} />
           </Box>
-          <Box flexDirection="row" columnGap="xs" flexWrap="wrap" flexShrink={0}>
+          <Box flexDirection="row" columnGap="xs" rowGap="sm" flexWrap="wrap" flexShrink={0}>
             {tabs.map((t, i) => (
               <Button key={`tab:${t.id}`} hotkey={String(i + 1)} label={t.count > 0 ? `${t.label} ${t.count}` : t.label}
                 variant={current === t.id ? 'primary' : 'secondary'}
