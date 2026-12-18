@@ -20,6 +20,9 @@ the same fact said in a session stays.
       ---
 - Key docs (CLAUDE.md, docs/**/*.md): read by the small model with capture's prompt, worded for a document, only
   when the text changed (content hash), at most MAX_JOBS a session start; the rest wait for the next one.
+- --vault instead of --cwd: the person's own notes in the Obsidian vault (graph/vault.py), every .md outside its
+  generated graphcraft-memory/ folder, read the same way. Their facts belong to no project (origin project ""),
+  since a personal note may be about anything, so recall ranks them like global facts.
 """
 import argparse
 import hashlib
@@ -192,16 +195,48 @@ def _title(path: Path, cwd: Path) -> str:
     return f"{cwd.name}/{path.relative_to(cwd).as_posix()}"
 
 
-def scan(cwd: str) -> dict:
+def _vault_root():
+    import vault  # only for --vault
+    where = vault.folder()
+    return where.resolve() if where and where.is_dir() else None
+
+
+def own_notes(root: Path) -> list:
+    """The person's notes in the vault: not the generated folder, not a note carrying the generated mark."""
+    import vault
+    out = []
+    for p in markdown_files(root):
+        if p.relative_to(root).parts[0] == vault.ROOT:
+            continue
+        try:
+            with open(p, encoding="utf-8-sig", errors="replace") as f:
+                if vault.MARK not in f.read(400):
+                    out.append(p)
+        except OSError:
+            pass
+    return out
+
+
+def _where(cwd: str, in_vault: bool) -> tuple:
+    """(root, origin project, state key): a project folder, or the vault, whose facts belong to no project."""
+    if in_vault:
+        root = _vault_root()
+        return root, "", "vault:" + str(root)
     root = Path(cwd).resolve() if cwd else None
+    return root, str(root), str(root)
+
+
+def scan(cwd: str, in_vault: bool = False) -> dict:
+    root, origin_project, project = _where(cwd, in_vault)
     if root is None or not _is_project(root):
         return {"jobs": [], "facts": 0, "retired": 0, "docs": 0, "problems": []}
-    st, project = _state(), str(root)
+    st = _state()
     vocab = capture.learnable_vocabulary()
     out = {"jobs": [], "facts": 0, "retired": 0, "docs": 0, "problems": []}
     with closing(store.connect()) as db:
         here = set()
-        for path in markdown_files(root):  # front-matter: loaded now, no model
+        notes = own_notes(root) if in_vault else None
+        for path in notes if in_vault else markdown_files(root):  # front-matter: loaded now, no model
             try:
                 with open(path, encoding="utf-8-sig", errors="replace") as f:
                     head = front_matter(f.read(HEAD_BYTES))
@@ -216,13 +251,13 @@ def scan(cwd: str) -> dict:
             if st.get(ref, {}).get("hash") == h:
                 continue
             problems = batch.pop("problems")
-            rep = load_snapshot(db, ref, project, _title(path, root) + " (front-matter)", batch, vocab)
+            rep = load_snapshot(db, ref, origin_project, _title(path, root) + " (front-matter)", batch, vocab)
             st[ref] = {"hash": h, "at": time.time(), "project": project, "facts": rep["facts"]}
             out["facts"] += rep["facts"]
             out["retired"] += rep["retired"]
             out["docs"] += 1
             out["problems"] += [f"{_title(path, root)}: {p}" for p in problems + rep["dropped"][:10]]
-        for path in key_docs(root):  # prose: the model reads the ones that changed
+        for path in notes if in_vault else key_docs(root):  # prose: the model reads the ones that changed
             ref = _ref(path)
             here.add(ref)
             try:
@@ -252,8 +287,8 @@ def _doc_prompt() -> str:
     return DOC_INTRO + "\n\n" + body.replace("conversations", "documents").replace("conversation", "document")
 
 
-def prepare(file: str, cwd: str) -> dict:
-    path, root = Path(file).resolve(), Path(cwd).resolve()
+def prepare(file: str, cwd: str, in_vault: bool = False) -> dict:
+    path, root = Path(file).resolve(), _where(cwd, in_vault)[0]
     text = path.read_text(encoding="utf-8-sig", errors="replace")
     body = text[len(front_matter(text)) + 6:] if front_matter(text) else text  # front-matter is read on its own
     body = capture.clean(body)[:MAX_DOC_CHARS]
@@ -283,8 +318,9 @@ def settled_problems(batch: dict) -> dict:
     return batch
 
 
-def apply(file: str, reply_file: str, cwd: str) -> dict:
-    path, root = Path(file).resolve(), Path(cwd).resolve()
+def apply(file: str, reply_file: str, cwd: str, in_vault: bool = False) -> dict:
+    path = Path(file).resolve()
+    root, origin_project, project = _where(cwd, in_vault)
     try:
         batch = capture.parse_reply(Path(reply_file).read_text(encoding="utf-8-sig"))
     finally:
@@ -297,9 +333,9 @@ def apply(file: str, reply_file: str, cwd: str) -> dict:
     text = path.read_text(encoding="utf-8-sig", errors="replace")
     ref = _ref(path)
     with closing(store.connect()) as db:
-        rep = load_snapshot(db, ref, str(root), _title(path, root), batch, capture.learnable_vocabulary())
+        rep = load_snapshot(db, ref, origin_project, _title(path, root), batch, capture.learnable_vocabulary())
     st = _state()
-    st[ref] = {"hash": _hash(text), "at": time.time(), "project": str(root), "facts": rep["facts"]}
+    st[ref] = {"hash": _hash(text), "at": time.time(), "project": project, "facts": rep["facts"]}
     _save_state(st)
     capture._log({"event": "doc", "file": _title(path, root), **rep, "dropped": rep["dropped"][:20]})  # noqa: SLF001
     return {"file": _title(path, root), **rep}
@@ -309,20 +345,20 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("scan")
-    s.add_argument("--cwd", default="")
     p = sub.add_parser("prepare")
     p.add_argument("file")
-    p.add_argument("--cwd", required=True)
     a = sub.add_parser("apply")
     a.add_argument("file")
     a.add_argument("reply")
-    a.add_argument("--cwd", required=True)
+    for x in (s, p, a):
+        x.add_argument("--cwd", default="")
+        x.add_argument("--vault", action="store_true", help="the person's own notes in the Obsidian vault")
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     try:
-        out = (scan(args.cwd) if args.cmd == "scan" else prepare(args.file, args.cwd) if args.cmd == "prepare"
-               else apply(args.file, args.reply, args.cwd))
+        out = (scan(args.cwd, args.vault) if args.cmd == "scan" else prepare(args.file, args.cwd, args.vault)
+               if args.cmd == "prepare" else apply(args.file, args.reply, args.cwd, args.vault))
     except Exception as e:  # one JSON answer either way, so the mod can show it
         out = {"error": f"{type(e).__name__}: {e}"}
     if "error" in out:  # kept where /graph-memory and a later look can find it, not only in a debug log

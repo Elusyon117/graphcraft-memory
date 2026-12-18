@@ -130,7 +130,9 @@ backlinks, search and the graph view all work. A synced folder such as `%OneDriv
 PC browse it too.
 
 It is a copy for reading: Claude still recalls from the graph, and the next write overwrites edits to these notes.
-Notes of your own, anywhere else in the vault, are never touched. `/graph-vault now` writes it now,
+Notes of your own, anywhere else in the vault, are never touched, and memory learns from them: at each session
+start, notes you wrote or changed are read like project docs (a `graphcraft:` header at once, the text by the small
+model, 5 a session start). Their facts belong to no project, and deleting a note takes its facts back out. `/graph-vault now` writes it now,
 `/graph-vault off` stops (the notes stay).
 
 ## The Memory pane

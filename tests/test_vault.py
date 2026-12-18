@@ -66,6 +66,21 @@ class VaultTest(unittest.TestCase):
         self.assertTrue(theirs.exists())
         self.assertEqual((self.where / "My own note.md").read_text(encoding="utf-8"), "mine")
 
+    def test_own_notes_are_learned(self):
+        import docs
+        vault.setup(str(self.where))
+        (self.where / "Ideas.md").write_text(
+            "---\ngraphcraft:\n  nodes:\n    - Bedroll: PROJECT\n    - Zone Kit: TOOL\n  links:\n    - Bedroll uses Zone Kit\n---\n"
+            "Bedroll should reuse the Zone Kit rig.\n", encoding="utf-8")
+        out = docs.scan("", in_vault=True)
+        self.assertEqual(out["facts"], 1)  # the front-matter, read at once
+        self.assertEqual(sorted(Path(j).name for j in out["jobs"]), ["Ideas.md", "My own note.md"])  # never generated notes
+        project = self.db.execute("SELECT o.project FROM relations r JOIN origins o ON o.id=r.origin_id"
+                                  " WHERE r.predicate='uses' AND o.kind='file'").fetchone()[0]
+        self.assertEqual(project, "")  # a personal note belongs to no project
+        (self.where / "Ideas.md").unlink()
+        self.assertEqual(docs.scan("", in_vault=True)["retired"], 1)  # a deleted note takes its facts with it
+
     def test_off_and_names(self):
         self.assertEqual(vault.run(), {"vault": "off"})
         self.assertEqual(vault.clean('a/b: "c"?'), "a-b- -c--")

@@ -315,14 +315,15 @@ function syncText(out: Json | undefined): string {
 }
 
 /** Reads the project's docs (graph/docs.py): front-matter at once, changed key docs through the model. Never throws. */
-async function learnDocs($: Engine, model: string, useModel: boolean): Promise<void> {
-  const cwd = await $.session.cwd()
+async function learnDocs($: Engine, model: string, useModel: boolean, vault = false): Promise<void> {
+  // vault: the person's own notes in the Obsidian vault (docs.py --vault) instead of this project's docs
+  const where = vault ? ['--vault'] : ['--cwd', await $.session.cwd()]
   let facts = 0
   let read = 0
   const failed: string[] = []
   const name = (file: string) => file.split(/[\\/]/).pop() ?? file
   try {
-    const scan = await runPy($, 'docs.py', ['scan', '--cwd', cwd], CAPTURE_TIMEOUT_MS)
+    const scan = await runPy($, 'docs.py', ['scan', ...where], CAPTURE_TIMEOUT_MS)
     if (!scan || typeof scan.error === 'string') {
       $.ui.log(`graphcraft-memory: docs: ${String(scan?.error ?? 'no answer')}`, { to: 'debug' })
       return
@@ -332,7 +333,7 @@ async function learnDocs($: Engine, model: string, useModel: boolean): Promise<v
     read += Number(scan.docs ?? 0)
     const jobs = useModel && Array.isArray(scan.jobs) ? (scan.jobs as string[]) : []
     for (const file of jobs) {
-      const prep = await runPy($, 'docs.py', ['prepare', file, '--cwd', cwd], CAPTURE_TIMEOUT_MS)
+      const prep = await runPy($, 'docs.py', ['prepare', file, ...where], CAPTURE_TIMEOUT_MS)
       if (!prep || typeof prep.error === 'string') {
         failed.push(`${name(file)}: ${String(prep?.error ?? 'prepare gave no answer')}`)
         continue
@@ -344,7 +345,7 @@ async function learnDocs($: Engine, model: string, useModel: boolean): Promise<v
       }
       const replyFile = `${await dataDir($)}/tmp/doc-${Date.now()}.reply.txt`
       await $.fs.write(replyFile, reply.text)
-      const applied = await runPy($, 'docs.py', ['apply', file, replyFile, '--cwd', cwd], CAPTURE_TIMEOUT_MS)
+      const applied = await runPy($, 'docs.py', ['apply', file, replyFile, ...where], CAPTURE_TIMEOUT_MS)
       if (!applied || typeof applied.error === 'string') {
         failed.push(`${name(file)}: ${String(applied?.error ?? 'apply gave no answer')}`)
         continue
@@ -355,7 +356,7 @@ async function learnDocs($: Engine, model: string, useModel: boolean): Promise<v
   } catch (err) {
     $.ui.log(`graphcraft-memory: docs stopped: ${String(err).slice(0, 300)}`, { to: 'debug' })
   }
-  if (facts > 0) $.ui.toast(`memory: +${plural(facts, 'fact')} from ${plural(read, 'project doc')}`)
+  if (facts > 0) $.ui.toast(`memory: +${plural(facts, 'fact')} from ${plural(read, vault ? 'vault note' : 'project doc')}`)
   for (const f of failed) $.ui.log(`graphcraft-memory: docs: ${f}`, { to: 'debug' })
   if (failed.length > 0) $.ui.toast(`memory: could not read ${failed[0].slice(0, 160)}${failed.length > 1 ? ` (+${failed.length - 1} more)` : ''}; tried again next session`)
 }
@@ -828,6 +829,7 @@ export const register: Register = (on, options) => {
       // The project's own docs: front-matter always, changed key docs through the model when learning is on.
       if (isLearningDocs) {
         await learnDocs($, model, isCapturing)
+        await learnDocs($, model, isCapturing, true) // your own notes in the Obsidian vault, when it is on
         await refreshView($)
       }
       // The code files earlier sessions worked in: their opening comment and exports, read by code (graph/files.py).

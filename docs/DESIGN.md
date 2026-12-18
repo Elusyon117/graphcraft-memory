@@ -193,6 +193,10 @@ until set), after a capture that saved facts and at the end of session start. Cl
   a name's `/ : * ? " < > | # ^ [ ]` become `-`, and the real name stays as the link's shown text.
 - Only notes whose text changed are written; generated notes no longer made are removed. Anything without the
   `generated` mark is never written or removed. About 2.5 s for 750 notes.
+- The person's own notes (every other `.md` in the vault, dot folders skipped) are learned at session start like
+  project docs (section 5, `docs.py --vault`): front-matter at once, changed text through the model, MAX_JOBS a start.
+  Origin project `""`: a personal note may be about anything, so recall ranks its facts like global ones.
+  A note of theirs named like a generated one makes that `[[link]]` ambiguous in Obsidian.
 
 ## Settings (the user's tuning)
 
