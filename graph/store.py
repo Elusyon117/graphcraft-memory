@@ -498,8 +498,12 @@ def project_owners(db: sqlite3.Connection) -> dict:
             for pid in _projects_named(db, folder, named):
                 votes.setdefault(a, {}).setdefault(pid, 0)
                 votes[a][pid] += 1
+    choices = project_choices(db)
     out = {}
     for node, direct in linked.items():
+        if node in choices:  # the person said so in the pane: that wins
+            out[node] = choices[node]
+            continue
         typ, scope = types.get(node, ("", ""))
         v = votes.get(node, {})
         best = lambda among: max(sorted(among), key=lambda p: v.get(p, 0)) if among and any(v.get(p) for p in among) else ""
@@ -513,8 +517,59 @@ def project_owners(db: sqlite3.Connection) -> dict:
             out[node] = ""
         else:
             out[node] = best(set(v))
+    # A project the person put inside another (newmods in Minecraft) gives its memories to that one, all the way up.
+    parent = {p: choices[p] for p in choices if types.get(p, ("",))[0] == "PROJECT"}
+    def top(pid):
+        seen = set()
+        while pid in parent and pid not in seen:
+            seen.add(pid)
+            pid = parent[pid]
+        return pid
+    out = {n: top(p) if p else "" for n, p in out.items()}
     _owners_cache[:] = [state, out, None]
     return out
+
+
+CHOICE_ORIGIN = ("pane", "project choices")  # where the person's own project choices are kept, as facts
+
+
+def project_choices(db: sqlite3.Connection) -> dict:
+    """{node id: PROJECT id}: the project the person put each memory (or project) in from the pane, the newest choice.
+    Kept as `part_of` facts under one origin, so they sync between PCs and can be traced and taken back."""
+    return {s: t for s, t in db.execute(
+        "SELECT r.source_id, r.target_id FROM relations r JOIN origins o ON o.id=r.origin_id JOIN entities e ON e.id=r.target_id"
+        " WHERE r.retired IS NULL AND r.predicate='part_of' AND o.kind=? AND o.ref=? AND e.type='PROJECT' ORDER BY r.created",
+        CHOICE_ORIGIN)}
+
+
+def choose_project(db: sqlite3.Connection, node_id: str, project_id: str = "") -> dict:
+    """Put a memory (or a project) in a project, replacing any earlier choice; "" lets the rule decide again."""
+    if not db.execute("SELECT 1 FROM entities WHERE id=?", (node_id,)).fetchone():
+        return {"error": "that memory is no longer in memory"}
+    if project_id:
+        if not db.execute("SELECT 1 FROM entities WHERE id=? AND type='PROJECT'", (project_id,)).fetchone():
+            return {"error": "that project is no longer in memory"}
+        if project_id == node_id:
+            return {"error": "a project cannot be inside itself"}
+        up, seen = project_id, set()  # no loops: a project cannot go inside one that is inside it
+        choices = project_choices(db)
+        while up in choices and up not in seen:
+            seen.add(up)
+            up = choices[up]
+            if up == node_id:
+                return {"error": "that project is already inside this one"}
+    now = time.time()
+    retired = db.execute(
+        "UPDATE relations SET retired=? WHERE source_id=? AND predicate='part_of' AND retired IS NULL AND origin_id IN"
+        " (SELECT id FROM origins WHERE kind=? AND ref=?)", (now, node_id, *CHOICE_ORIGIN)).rowcount
+    if project_id:
+        oid = add_origin(db, *CHOICE_ORIGIN)
+        db.execute("INSERT OR IGNORE INTO relations(source_id, predicate, target_id, origin_id, created) VALUES (?,?,?,?,?)",
+                   (node_id, "part_of", project_id, oid, now))
+        db.execute("UPDATE relations SET retired=NULL, created=? WHERE source_id=? AND predicate='part_of' AND target_id=?"
+                   " AND origin_id=?", (now, node_id, project_id, oid))
+    db.commit()
+    return {"moved": node_id, "into": project_id, "retired": retired}
 
 
 def project_folders(db: sqlite3.Connection) -> dict:

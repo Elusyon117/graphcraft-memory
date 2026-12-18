@@ -2,7 +2,9 @@ r"""Data for the memory pane and the session brief. No model here, like recall (
 
     py -I pane.py state [--cwd DIR]                  {"project", "brief", "learned", "problems"}
     py -I pane.py forget SOURCE_ID PREDICATE TARGET_ID   retire one fact (kept for history, never recalled again)
-    py -I pane.py projects                           every project: name, description, facts, last saved
+    py -I pane.py projects                           every project: name, description, memories, last saved, folder,
+                                                     the projects put inside it
+    py -I pane.py move NODE_ID [--into PROJECT_ID]   put a memory or a project in a project (none: memory decides)
     py -I pane.py project ID                         one project's memories, newest first
     py -I pane.py drop-project ID                    retire all of one project's memories (one timestamp)
     py -I pane.py tag ID [--tag T] [--color HEX]     set (or, with no tag, clear) a project's tag and its color
@@ -59,7 +61,8 @@ def learned(db) -> dict | None:
 
 
 def project_view(db, cwd: str) -> dict:
-    seeds = recall.project_seed(db, cwd)
+    owners = store.project_owners(db)  # a folder of a project put inside another counts as that one
+    seeds = {owners.get(p) or p for p in recall.project_seed(db, cwd)}
     if not seeds:
         return {"project": "", "brief": "", "problems": [], "decisions": []}
     name = db.execute("SELECT name FROM entities WHERE id=?", (next(iter(sorted(seeds))),)).fetchone()[0]
@@ -166,14 +169,23 @@ def projects() -> dict:
         return {"projects": []}
     with closing(db):
         out, labels, folders = [], tags(), store.project_folders(db)
-        for pid, name, desc in db.execute("SELECT id, name, description FROM entities WHERE type='PROJECT'").fetchall():
+        owners = store.project_owners(db)
+        rows = db.execute("SELECT id, name, description FROM entities WHERE type='PROJECT'").fetchall()
+        inside = {}  # a project put inside another is listed in that one's row, not on its own
+        for pid, name, _ in rows:
+            if owners.get(pid, pid) not in ("", pid):
+                inside.setdefault(owners[pid], []).append({"id": pid, "name": name})
+        for pid, name, desc in rows:
+            if owners.get(pid, pid) not in ("", pid):
+                continue
             facts = _project_facts(db, pid)
             if facts:
                 label = labels.get(pid) or {}
                 folder = folders.get(pid, "")
                 out.append({"id": pid, "name": name, "description": desc, "facts": len(_members(db, pid) - {pid}),  # its memories, not counting its own note
                             "at": facts[0]["at"], "tag": label.get("tag", ""), "color": label.get("color", ""),
-                            "folder": folder, "folderHere": bool(folder) and Path(folder).is_dir()})
+                            "folder": folder, "folderHere": bool(folder) and Path(folder).is_dir(),
+                            "includes": sorted(inside.get(pid, []), key=lambda x: x["name"].lower())})
         out.sort(key=lambda p: -p["at"])
         return {"projects": out}
 
@@ -257,6 +269,18 @@ def relink(source_id: str, predicate: str, target_id: str, new: str, session: st
         return {"retired": retired, "fact": {"source": sn, "predicate": p, "target": tn, "source_id": s, "target_id": t}}
 
 
+def move(node_id: str, project_id: str = "") -> dict:
+    """The person puts a memory, or a whole project, in a project ("" lets memory decide again)."""
+    db = store.connect(create=False)
+    if db is None:
+        return {"error": "memory is empty"}
+    with closing(db):
+        out = store.choose_project(db, node_id, project_id)
+        if "error" not in out:
+            capture._log({"event": "moved", "node": node_id, "into": project_id})
+        return out
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -267,6 +291,9 @@ def main(argv=None) -> int:
     f.add_argument("predicate")
     f.add_argument("target_id")
     sub.add_parser("projects")
+    mv = sub.add_parser("move")
+    mv.add_argument("node_id")
+    mv.add_argument("--into", default="", help="a PROJECT id; empty: let memory decide")
     for name in ("project", "drop-project"):
         sub.add_parser(name).add_argument("id")
     sub.add_parser("restore").add_argument("at")
@@ -290,6 +317,8 @@ def main(argv=None) -> int:
             out = state(args.cwd)
         elif args.cmd == "forget":
             out = forget(args.source_id, args.predicate, args.target_id)
+        elif args.cmd == "move":
+            out = move(args.node_id, args.into)
         elif args.cmd == "projects":
             out = projects()
         elif args.cmd == "project":

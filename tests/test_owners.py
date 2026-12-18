@@ -63,6 +63,32 @@ class OwnersTest(unittest.TestCase):
         self.assertEqual(self.owner("PREFERENCE", "Short replies"), "Shared")  # the user's, everywhere
         self.assertEqual(self.owner("PROJECT", "Glovebox"), "Glovebox")  # 1. a project is its own
 
+    def test_the_persons_choice_wins(self):
+        P = lambda n: {"name": n, "type": "PROJECT"}  # noqa: E731
+        self.say(self.memory, [P("Minecraft"), P("newmods"), P("zonecraft"), {"name": "Dragon spawns", "type": "DECISION"},
+                               {"name": "Ship list", "type": "DECISION"}],
+                 [{"source": "newmods", "predicate": "decided", "target": "Dragon spawns"},
+                  {"source": "zonecraft", "predicate": "decided", "target": "Ship list"},
+                  {"source": "Minecraft", "predicate": "uses", "target": "newmods"}], "s-1")
+        pid = lambda n: store.entity_id("PROJECT", n)  # noqa: E731
+        self.assertEqual(self.owner("DECISION", "Dragon spawns"), "newmods")
+        # newmods inside Minecraft: newmods and all its memories are Minecraft's.
+        self.assertEqual(store.choose_project(self.db, pid("newmods"), pid("Minecraft"))["into"], pid("Minecraft"))
+        self.assertEqual(self.owner("DECISION", "Dragon spawns"), "Minecraft")
+        self.assertEqual(self.owner("PROJECT", "newmods"), "Minecraft")
+        self.assertIn("error", store.choose_project(self.db, pid("Minecraft"), pid("newmods")))  # no loops
+        # One memory moved by hand; "" gives it back to the rule.
+        ship = store.entity_id("DECISION", "Ship list")
+        store.choose_project(self.db, ship, pid("Minecraft"))
+        self.assertEqual(self.owner("DECISION", "Ship list"), "Minecraft")
+        store.choose_project(self.db, ship, pid("newmods"))  # a newer choice replaces the old one
+        self.assertEqual(self.owner("DECISION", "Ship list"), "Minecraft")  # newmods is inside Minecraft
+        self.assertEqual(len(store.project_choices(self.db)), 2)
+        store.choose_project(self.db, ship, "")
+        self.assertEqual(self.owner("DECISION", "Ship list"), "zonecraft")
+        store.choose_project(self.db, pid("newmods"), "")  # taken out again
+        self.assertEqual(self.owner("DECISION", "Dragon spawns"), "newmods")
+
     def test_folders(self):
         P = lambda n: {"name": n, "type": "PROJECT"}  # noqa: E731
         self.say(self.memory, [P("memory"), P("zonecraft"), P("Campfires")],

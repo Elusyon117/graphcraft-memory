@@ -285,12 +285,16 @@ def notes(db) -> tuple:
             intro += ["## Open problems", *(f"- {link(i)}" for i in open_[:10]), ""]
         if decisions:
             intro += ["## Latest decisions", *(f"- {link(i)}" for i in decisions[:5]), ""]
+        nested = sorted((i for i in members if nodes[i]["type"] == "PROJECT"), key=lambda i: nodes[i]["name"].lower())
+        if nested:  # projects the person put inside this one
+            intro += ["## Includes", *(f"- {link(i)}" + (f" · `{folders[i]}`" if folders.get(i) else "") for i in nested), ""]
         if ses_here:
             intro += ["## Latest sessions", *(f"- {_link_to(s['file'], s['date'] + ' ' + s['title'])}" for s in ses_here[:5]), ""]
         files[page] = (head, intro)
         index["guides"][proj] = page
-        if pid:
-            index.setdefault("projects", {})[pid] = page
+        for k, owner in owners.items():  # the project and those put inside it all point to this guide
+            if k in pnames and (k == pid or owner == pid):
+                index.setdefault("projects", {})[k] = page
         home_rows.append(f"| {_link_to(Path(page).stem)} | {len(members)} | {len(open_)} | "
                          + (f"`{folder}`" + ("" if here else " (not on this PC)") if folder else "—") + " |")
 

@@ -43,7 +43,9 @@ export type Clawd = { lit: ClawdArt; idle: ClawdArt; modes?: Record<string, Claw
 export type Tab = 'now' | 'review' | 'problems' | 'projects' | 'duplicates'
 /** graph/pane.py projects, one project; and one opened, with its memories. */
 /** facts: how many memories (nodes) the project holds, by store.project_owners; folder: where it is on this PC. */
-export type Project = { id: string; name: string; description: string; facts: number; at: number; tag?: string; color?: string; folder?: string; folderHere?: boolean }
+export type Project = { id: string; name: string; description: string; facts: number; at: number; tag?: string; color?: string; folder?: string; folderHere?: boolean
+  /** Projects the person put inside this one (Part of). */
+  includes?: { id: string; name: string }[] }
 export type Projects = {
   list: Project[]
   open: { id: string; name: string; facts: PaneFact[]; total: number } | null

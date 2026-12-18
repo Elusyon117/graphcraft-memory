@@ -641,6 +641,21 @@ async function undoDrop($: Engine): Promise<void> {
 }
 
 /** Saves a project's tag and color (graph/pane.py tag; an empty tag clears it), then lists the projects again. */
+/** Puts a memory, or a whole project, in a project ("auto": memory decides again); the pane and Obsidian follow. */
+async function moveInto($: Engine, nodeId: string, name: string, projectId: string): Promise<void> {
+  const into = projectId === 'auto' ? '' : projectId
+  const out = await runPy($, 'pane.py', ['move', nodeId, '--into', into], CAPTURE_TIMEOUT_MS)
+  if (!out || typeof out.error === 'string') return void $.ui.toast(`Could not move ${name}: ${String(out?.error ?? 'no answer')}`)
+  const before = await read($, projects)
+  const target = before?.list.find(p => p.id === into)?.name
+  await loadProjects($)
+  const now = await read($, projects)
+  if (now?.open) await openProject($, now.list.find(p => p.id === now.open?.id) ?? null)
+  await refreshView($)
+  $.ui.toast(into ? `${name} is now in ${target ?? 'that project'}` : `${name}: memory picks its project again`)
+  void vaultNow($) // Obsidian and its black hole follow (a few seconds)
+}
+
 async function setTag($: Engine, pr: Project, tag: string, color: string): Promise<void> {
   await runPy($, 'pane.py', ['tag', pr.id, '--tag', tag, '--color', color], CAPTURE_TIMEOUT_MS)
   await loadProjects($)
@@ -1050,10 +1065,13 @@ export const register: Register = (on, options) => {
       const listRow = (id: string, title: string, chip: unknown, aside: string, body: unknown, sub?: string) => {
         const isOpen = shown === id || shown === `tag:${id}`
         return (
-          <Box key={`row:${id}`} flexDirection="column" rowGap="xs" paddingY="xs">
+          <Box key={`row:${id}`} flexDirection="column" rowGap="xs" paddingY="sm" marginBottom="xs">
             <Box flexDirection="row" justifyContent="space-between" alignItems="center" columnGap="md">
               <Box flexDirection="row" alignItems="center" columnGap="sm" flexShrink={1} flexWrap="wrap">
-                <Button key={`open:${id}`} plain label={`${isOpen ? '▾' : '▸'} ${title}`} onPress={toggle(id)} />
+                {/* The title one step larger and heavier than the rest, so rows read apart; the label names the button. */}
+                <Button key={`open:${id}`} plain label={`${isOpen ? '▾' : '▸'} ${title}`} onPress={toggle(id)}>
+                  <Text size="body" weight="medium">{`${isOpen ? '▾' : '▸'} ${title}`}</Text>
+                </Button>
                 {chip}
               </Box>
               {note(aside)}
@@ -1097,13 +1115,25 @@ export const register: Register = (on, options) => {
       }
 
       // Fix and Forget on a memory; under it, while open, the Fix box: the right link, or words for Claude.
+      // Which project a memory is in: the person can move it; "memory decides" lets the rule pick again.
+      const moveSelect = (prefix: string, f: PaneFact) => {
+        const list = proj?.list ?? []
+        if (list.length === 0) return null
+        const current = list.find(p => p.name === f.project)?.id ?? 'auto'
+        return (
+          <el.Select key={`move:${prefix}:${factKey(f)}`} label="Project" value={current}
+            options={[{ value: 'auto', label: 'memory decides' }, ...list.map(p => ({ value: p.id, label: p.name }))]}
+            onSelect={value => void (value !== current ? moveInto($, f.target_id, f.target, value) : undefined)} />
+        )
+      }
       const fixable = (prefix: string, f: PaneFact) => {
         const k = factKey(f)
         const isOpen = fix?.key === `${prefix}:${k}`
         return memory(`${prefix}:${k}`, f,
           [<Button key={`fix:${prefix}:${k}`} label={isOpen ? 'Close' : 'Fix'} variant="secondary"
             onPress={() => void (isOpen ? update($, fixing, () => null) : openFix($, f, prefix))} />,
-          <Button key={`forget:${prefix === 'u' ? '' : `${prefix}:`}${k}`} label="Forget" variant="secondary" onPress={() => void forgetFact($, f)} />],
+          <Button key={`forget:${prefix === 'u' ? '' : `${prefix}:`}${k}`} label="Forget" variant="secondary" onPress={() => void forgetFact($, f)} />,
+          moveSelect(prefix, f)],
           isOpen && (
               <Box flexDirection="column" rowGap="xs">
                 {fix.links.length > 0 && (
@@ -1307,6 +1337,15 @@ export const register: Register = (on, options) => {
               <Text size="caption" dimColor wrap="wrap">
                 {pr.folder ? `Folder: ${slash(pr.folder)}${pr.folderHere ? '' : ' (not on this PC)'}` : 'Folder: none known (only talked about, never opened)'}
               </Text>
+              {(pr.includes ?? []).map(sub => (
+                <Box key={`inc:${sub.id}`} flexDirection="row" alignItems="center" columnGap="sm">
+                  <Text size="footnote">{`Includes ${sub.name}`}</Text>
+                  <Button key={`out:${sub.id}`} label="Take out" variant="secondary" onPress={() => void moveInto($, sub.id, sub.name, 'auto')} />
+                </Box>
+              ))}
+              <el.Select key={`ppart:${pr.id}`} label="Part of" value="auto"
+                options={[{ value: 'auto', label: 'its own project' }, ...proj.list.filter(x => x.id !== pr.id).map(x => ({ value: x.id, label: x.name }))]}
+                onSelect={value => void (value !== 'auto' ? moveInto($, pr.id, pr.name, value) : undefined)} />
               {shown === `tag:pr:${pr.id}` && (
                 <Box flexDirection="column" rowGap="xs">
                   <el.Input key="tag-input" label="Tag" value={pr.tag ?? ''} placeholder="Tag, e.g. gaming" submitLabel="save"

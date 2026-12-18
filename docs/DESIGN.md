@@ -250,6 +250,11 @@ several, the one among them whose folder most of its facts were said in, else no
 folder most of its facts were said in (a session folder maps to a PROJECT by its last part or an alias, like
 `recall.project_seed`), else none. PERSON, PREFERENCE and global nodes are nobody's unless linked to one project. Cached
 by the graph's state (counts and newest timestamps); about 30 ms to compute.
+The person's choices win over all of it: `store.choose_project` keeps one `part_of` fact per node, to a PROJECT, under
+origin `pane:project choices` (synced like any fact, traceable, retired when changed; "" retires it). A PROJECT put
+inside another passes its memories up, to the top (no loops: a choice that would close one is refused). The pane lists
+only top projects, each with what it includes (Take out) and a Part of choice; each memory row has a Project choice;
+after a move the vault is rewritten. A folder of a project inside another counts as that one for the project brief.
 A project's folder: the session folders named like it, and folders of that name beside or one up from any session
 folder (`claude-mods/zonecraft` beside `claude-mods/graphcraft-memory`); an existing folder beats a missing one, a real
 one a temporary copy (AppData temp, scratch workspaces), then the most used. A folder from the other PC is found here
