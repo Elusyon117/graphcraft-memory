@@ -112,7 +112,7 @@ class BrainView extends ItemView {
     this.nodes = []
     this.links = []
     this.hover = null
-    this.focus = null
+    this.found = null
   }
   getViewType() { return VIEW }
   getDisplayText() { return 'Memory brain' }
@@ -126,8 +126,8 @@ class BrainView extends ItemView {
     this.search = root.createEl('input', { cls: 'gcb-search', attr: { type: 'search', placeholder: 'Find a memory' } })
     this.info = root.createDiv({ cls: 'gcb-info' })
     this.cloud = brainCloud(CLOUD)
-    this.load()
-    this.registerEvent(this.app.metadataCache.on('resolved', () => this.reload()))
+    this.rebuild()
+    this.registerEvent(this.app.metadataCache.on('resolved', () => this.rebuildSoon()))
     this.wire()
     const tick = () => {
       this.raf = requestAnimationFrame(tick)
@@ -136,14 +136,15 @@ class BrainView extends ItemView {
     tick()
   }
 
-  async onClose() { cancelAnimationFrame(this.raf) }
+  async onClose() { cancelAnimationFrame(this.raf); clearTimeout(this.pending) }
 
-  reload() {
+  // Not load/reload: Obsidian's views have their own load(), which it calls before onOpen.
+  rebuildSoon() {
     clearTimeout(this.pending)
-    this.pending = setTimeout(() => this.load(), 800) // many notes change at once after an export
+    this.pending = setTimeout(() => this.rebuild(), 800) // many notes change at once after an export
   }
 
-  load() {
+  rebuild() {
     const colors = this.plugin.colors
     const byPath = new Map()
     for (const f of this.app.vault.getMarkdownFiles()) {
@@ -207,7 +208,7 @@ class BrainView extends ItemView {
       if (e.key !== 'Enter') return
       const q = this.search.value.trim().toLowerCase()
       const n = q && (this.nodes.find(m => m.name.toLowerCase() === q) || this.nodes.find(m => m.name.toLowerCase().includes(q)))
-      this.focus = n || null
+      this.found = n || null
       if (n) { // turn the brain so this memory faces the viewer
         this.target = { yaw: Math.atan2(-n.x, n.z), pitch: Math.max(-1.3, Math.min(1.3, Math.atan2(n.y, Math.hypot(n.x, n.z)))) }
         this.spin = 0
@@ -250,7 +251,7 @@ class BrainView extends ItemView {
     }
     for (const n of this.nodes) n.s = project(n, v)
 
-    const lit = this.hover || this.focus
+    const lit = this.hover || this.found
     const near = lit ? this.neighbours.get(lit) : null
     g.lineWidth = 1
     for (const [a, b] of this.links) { // links: faint, except those of the memory in focus

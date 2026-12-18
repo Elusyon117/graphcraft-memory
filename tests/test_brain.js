@@ -31,4 +31,10 @@ assert(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > 0.5, 'projects get re
 const view = { yaw: 0, pitch: 0, dist: 4, scale: 200, cx: 100, cy: 50 }
 const s = project({ x: 0, y: 0, z: 0 }, view)
 assert.deepStrictEqual([s.sx, s.sy], [100, 50], 'the centre projects to the middle')
+// Obsidian calls these on every view itself; a method of ours with one of these names breaks the view (load() did).
+const OBSIDIAN = ['load', 'unload', 'onload', 'onunload', 'onOpen', 'onClose', 'open', 'close', 'setState', 'getState',
+  'onResize', 'onPaneMenu', 'getEphemeralState', 'setEphemeralState', 'register', 'registerEvent', 'registerDomEvent',
+  'registerInterval', 'addChild', 'removeChild', 'addAction', 'focus']
+const mine = Object.getOwnPropertyNames(mod.exports.BrainView.prototype).filter(m => OBSIDIAN.includes(m))
+assert.deepStrictEqual(mine.sort(), ['onClose', 'onOpen'], `BrainView must not replace Obsidian's ${mine}`)
 console.log('OK')
