@@ -154,9 +154,13 @@ const view = {x: 0, y: 0, k: 1};
 // ---- controls
 const sel = $('project');
 sel.appendChild(new Option('All projects', ''));
-DATA.projects.forEach(p => sel.appendChild(new Option(base(p), p)));
-const startMatch = DATA.projects.find(p => p === project || base(p).toLowerCase() === project.toLowerCase());
-project = startMatch || ''; sel.value = project;
+// The projects as the pane lists them (view.py: the shared rule; one inside another counts as that one).
+const PROJECTS = DATA.projectList || DATA.projects.map(p => ({key: p, name: base(p), folders: [p], count: 0}));
+PROJECTS.forEach(p => sel.appendChild(new Option(p.count ? `${p.name} (${p.count})` : p.name, p.key)));
+const projOf = key => PROJECTS.find(p => p.key === key);
+const startMatch = PROJECTS.find(p => p.key === project || p.folders.includes(project) || p.name.toLowerCase() === project.toLowerCase()
+  || base(p.key).toLowerCase() === base(project).toLowerCase());
+project = startMatch ? startMatch.key : ''; sel.value = project;
 sel.onchange = () => { project = sel.value; focus = null; rebuild(); if (tab === 'time') drawTimeline(); };
 $('q').oninput = () => { matchAt = -1; paint(); if (tab === 'time') drawTimeline(); };
 $('q').onkeydown = ev => {
@@ -203,9 +207,11 @@ function spiral() {
 // ---- data for the chosen project
 function rebuild() {
   const all = new Map(DATA.nodes.map(n => [n.id, n]));
-  let es = DATA.edges.filter(e => all.has(e.s) && all.has(e.t) && (!project || e.project === project));
+  // A project's view: its memories (their band, by the shared rule) and the facts between them.
+  const mine = id => !project || all.get(id).band === project;
+  let es = DATA.edges.filter(e => all.has(e.s) && all.has(e.t) && mine(e.s) && mine(e.t));
   const keep = new Set(); es.forEach(e => { keep.add(e.s); keep.add(e.t); });
-  if (project) DATA.nodes.forEach(n => { if (n.scope === project) keep.add(n.id); });
+  if (project) DATA.nodes.forEach(n => { if (n.band === project) keep.add(n.id); });
   else if (!es.length) DATA.nodes.forEach(n => keep.add(n.id));  // otherwise only nodes in a live fact: one whose facts were all retired is history
   const degree = new Map(); es.forEach(e => { degree.set(e.s, (degree.get(e.s) || 0) + 1); degree.set(e.t, (degree.get(e.t) || 0) + 1); });
   let ids = [...keep];
@@ -300,8 +306,8 @@ function relayout(refit, instant) {
 }
 
 function drawChips() {
-  const box = $('chips'); box.innerHTML = '';
-  const c = $('counts'); c.hidden = false; c.style.marginLeft = 'auto'; c.style.order = 99; box.appendChild(c);  // the counts, at the row's right end
+  const c = $('counts'), box = $('chips');  // take the counts out before clearing the row they sit in, or they are lost
+  box.innerHTML = ''; c.hidden = false; c.style.marginLeft = 'auto'; c.style.order = 99; box.appendChild(c);  // the counts, at the row's right end
   const types = [...new Set(nodes.map(n => n.type))].sort((a, b) => laneOf(a) - laneOf(b));
   types.forEach(t => { const b = document.createElement('button'); b.className = 'chip' + (off.has(t) ? ' off' : '');
     const d = document.createElement('span'); d.className = 'dot'; d.style.background = colorOf(t);
@@ -596,7 +602,7 @@ function drawTimeline() {
   ].sort((a, b) => a.at - b.at);
   const text = f => (nameOf(f.s) + ' ' + f.p + ' ' + nameOf(f.t)).toLowerCase();
   const live = new Set(DATA.edges.flatMap(e => [e.s, e.t]));
-  const list = (DATA.sources || []).filter(x => !project || x.project === project)
+  const list = (DATA.sources || []).filter(x => !project || (projOf(project)?.folders || []).includes(x.project))
     .map(x => ({...x, rows: factsOf(x)})).filter(x => x.rows.length && (!q || x.rows.some(f => text(f).includes(q))))
     .sort((a, b) => b.at - a.at);
   if (!list.length) { box.innerHTML = '<div class="empty"><h2>Nothing here yet</h2><p>Sessions appear here once graphcraft-memory has read them (at the next session start), and so do facts Claude saves with memory_remember.</p></div>'; return; }
@@ -631,7 +637,7 @@ function drawTimeline() {
     c.appendChild(det);
     if (x.facts) { const acts = document.createElement('div'); acts.className = 'acts';
       const b = document.createElement('button'); b.textContent = 'Show on map';
-      b.onclick = () => { only = keyOf(x); focus = null; if (project && x.project !== project) { project = ''; sel.value = ''; rebuild(); } setTab('map'); side(); paint(); };
+      b.onclick = () => { only = keyOf(x); focus = null; if (project && !(projOf(project)?.folders || []).includes(x.project)) { project = ''; sel.value = ''; rebuild(); } setTab('map'); side(); paint(); };
       acts.appendChild(b); c.appendChild(acts); }
     rail.appendChild(c);
   });
@@ -765,7 +771,7 @@ miniCv.addEventListener('pointerup', () => { miniDrag = false; paint(); });
 // Links can open a view: #layout=free, #tab=time, #focus=<node name>, #q=<search>, #fold=<project>,<project>
 const hash = new URLSearchParams(location.hash.slice(1));
 if (hash.get('layout') === 'free' || hash.get('layout') === 'structured') mode = hash.get('layout') === 'free' ? 'free' : 'struct';
-(hash.get('fold') || '').split(',').filter(Boolean).forEach(p => { const m = DATA.projects.find(x => base(x).toLowerCase() === p.toLowerCase()); if (m) folded.add(m); });
+(hash.get('fold') || '').split(',').filter(Boolean).forEach(p => { const m = PROJECTS.find(x => x.name.toLowerCase() === p.toLowerCase() || base(x.key).toLowerCase() === p.toLowerCase()); if (m) folded.add(m.key); });
 rebuild();
 if (hash.get('q')) { $('q').value = hash.get('q'); paint(); }
 const want = (hash.get('focus') || '').toLowerCase();

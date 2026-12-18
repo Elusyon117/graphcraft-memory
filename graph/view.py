@@ -58,6 +58,25 @@ def export(db) -> dict:
         if label:
             n["tag"], n["color"] = label.get("tag", ""), label.get("color", "")
     tags = {}
+    # The project list: the projects the pane lists (one inside another counts as that one), each with its band key
+    # and every session folder whose facts are its, for the timeline.
+    plist = {}
+    for pid, name in pnames.items():
+        if owners.get(pid, pid) not in ("", pid):
+            continue
+        key = folders.get(pid) or name
+        plist[pid] = {"key": key, "name": name, "folders": {key}}
+    for folder in projects:
+        for pid in recall.project_seed(db, folder):
+            top = owners.get(pid) or pid
+            if top in plist:
+                plist[top]["folders"].add(folder)
+    counts = {}
+    for n in nodes:  # memories, as the pane counts them: not the project's own note
+        if n["type"] != "PROJECT" or owners.get(n["id"]) != n["id"]:
+            counts[n["band"]] = counts.get(n["band"], 0) + 1
+    project_list = sorted(({**p, "folders": sorted(p["folders"]), "count": counts.get(p["key"], 0)} for p in plist.values()
+                           if counts.get(p["key"])), key=lambda p: -p["count"])
     for pid, f in folders.items():  # bands keyed by a project's folder (or name) carry its tag
         if labels.get(pid) and (f or pnames.get(pid)):
             tags[f or pnames[pid]] = {"tag": labels[pid].get("tag", ""), "color": labels[pid].get("color", "")}
@@ -79,7 +98,7 @@ def export(db) -> dict:
                    "SELECT r.source_id, r.target_id, r.predicate, o.kind, o.ref, o.project, r.created, r.retired"
                    " FROM relations r JOIN origins o ON o.id = r.origin_id WHERE r.retired IS NOT NULL")]
     return {"generated": round(time.time()), "db": str(store.db_path()), "nodes": nodes, "edges": edges,
-            "projects": projects, "tags": tags, "sources": sources, "retired": retired}
+            "projects": projects, "projectList": project_list, "tags": tags, "sources": sources, "retired": retired}
 
 
 def clawd_art() -> dict | None:

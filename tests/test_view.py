@@ -49,6 +49,35 @@ class ViewTest(unittest.TestCase):
         self.assertIn("player animbp", anim["aliases"])
         self.assertEqual({e["kind"] for e in data["edges"]}, {"session"})
 
+    def test_project_list_follows_the_shared_rule(self):
+        """The dropdown lists projects as the pane does: a project put inside another is that one, counts match."""
+        with closing(store.connect()) as db:
+            o = store.add_origin(db, "session", "s-2", r"C:\mods\Bedroll")
+            store.upsert(db, {"scope": r"C:\mods\Bedroll", "nodes": [{"name": "Bedroll", "type": "PROJECT"},
+                              {"name": "Bed sway", "type": "DECISION"}],
+                              "edges": [{"source": "Bedroll", "predicate": "decided", "target": "Bed sway"}]}, o, VOCAB)
+            o2 = store.add_origin(db, "session", "s-3", r"C:\mods\Campfires")
+            store.upsert(db, {"scope": r"C:\mods\Campfires", "nodes": [{"name": "Campfires", "type": "PROJECT"},
+                              {"name": "Sit layer", "type": "DECISION"}],
+                              "edges": [{"source": "Campfires", "predicate": "decided", "target": "Sit layer"}]}, o2, VOCAB)
+            db.commit()
+            camp = store.entity_id("PROJECT", "Campfires")
+            store.choose_project(db, store.entity_id("PROJECT", "Bedroll"), camp)
+            data = view.export(db)
+        names = [p["name"] for p in data["projectList"]]
+        self.assertNotIn("Bedroll", names)  # inside Campfires now
+        campfires = next(p for p in data["projectList"] if p["name"] == "Campfires")
+        bed = next(n for n in data["nodes"] if n["name"] == "Bed sway")
+        self.assertEqual(bed["band"], campfires["key"])  # its memories are Campfires' on the map too
+        self.assertIn(r"C:\mods\Bedroll", campfires["folders"])  # the timeline keeps its sessions under Campfires
+
+    def test_redrawing_the_filters_keeps_the_counts(self):
+        # The counts sit in the filter row: clearing the row without taking them out first lost them, and the map
+        # stopped halfway through every project switch (0.33 and before).
+        html = (Path(view.__file__).parent / "view.html").read_text(encoding="utf-8")
+        body = html[html.index("function drawChips()"):]
+        self.assertLess(body.index("$('counts')"), body.index("box.innerHTML = ''"))
+
     def test_retired_facts_are_left_out(self):
         with closing(store.connect()) as db:
             store.retire(db, "Bedroll Mod", "overrides", "AnimBP_Player")
