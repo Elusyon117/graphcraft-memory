@@ -20,7 +20,8 @@ Steps:
    newest first among equals. A fact linking two things the prompt named gets BOTH_NAMED on top, and a fact
    on a short path between two of them (how they connect) gets PATH per pair it bridges. So an old decision and its reason are not crowded out by many newer, lighter notes
    about the same thing, while a weighty fact one link out still beats a trivial one next to the seed.
-4. Trim: at most MAX_FACTS facts and MAX_CHARS characters (about 400 tokens).
+4. Trim: at most MAX_FACTS facts and MAX_CHARS characters (about 400 tokens), up to NOTE_SHARE of them kept for the
+   descriptions of what the facts name (each cut to NOTE_CHARS), most relevant first.
 5. Once a session (prompt hook only), before the facts: the folder's project in a few lines, its tag, open problems
    and latest decisions (pane.py's project view), BRIEF_CHARS at most, sent even when the prompt names nothing.
 """
@@ -42,6 +43,10 @@ MAX_NGRAM = 4
 HUB = 25
 MAX_FACTS = 14
 MAX_CHARS = 1800
+# What things are needs room too: long file-to-file facts used to fill the budget so no description fit. Up to
+# NOTE_SHARE of the budget is kept for descriptions (only what those on hand need), each cut to NOTE_CHARS.
+NOTE_SHARE = 0.4
+NOTE_CHARS = 160
 PER_NODE = 40
 NEAR_COST = 3  # a fact about what the prompt named beats context one link out, unless that context is weighty and it is trivial
 OTHER_PROJECT = 0.5
@@ -382,6 +387,12 @@ def recall(prompt: str, cwd: str = "", hops: int | None = None, db=None, max_fac
     # lists everything recalled, marked "again"). Kept per session in a small file, so warm and cold runs agree.
     now = time.time()
     lines, size, new_keys, again = [], len(HEADER), [], 0
+    # Descriptions on hand, most relevant first: what the prompt named, then things in the best facts.
+    order = list(dict.fromkeys([*named, *(x for t in triples[:max_facts] for x in (t["source_id"], t["target_id"]))]))
+    descs = {eid: (name, desc if len(desc) <= NOTE_CHARS else desc[:NOTE_CHARS - 1].rstrip() + "…") for eid, name, desc in db.execute(
+        f"SELECT id, name, description FROM entities WHERE description != '' AND id IN ({marks})", ids)  # noqa: S608
+        if "n:" + eid not in sent}
+    reserve = min(int(max_chars * NOTE_SHARE), sum(len(n) + len(d) + 4 for e, (n, d) in descs.items() if e in order))
     for t in triples[:max_facts]:
         k = "f:" + "|".join((t["source_id"], t["predicate"], t["target_id"]))
         t["again"] = k in sent
@@ -389,7 +400,7 @@ def recall(prompt: str, cwd: str = "", hops: int | None = None, db=None, max_fac
             again += 1
             continue
         line = f"{t['source']} --[{t['predicate']}]--> {t['target']}   ({short_origin(t['origin'])}{age(t['created'], now)})"
-        if size + len(line) > max_chars:
+        if size + len(line) > max_chars - reserve:
             break
         lines.append(line)
         new_keys.append(k)
@@ -400,9 +411,11 @@ def recall(prompt: str, cwd: str = "", hops: int | None = None, db=None, max_fac
     store.enrich(db, kept)
     names = {n for t in kept if not t["again"] for n in (t["source"], t["target"])}
     notes = []
-    for eid, name, desc in db.execute(
-            f"SELECT id, name, description FROM entities WHERE description != '' AND id IN ({marks})", ids):  # noqa: S608
-        if name in names and "n:" + eid not in sent and size + len(desc) < max_chars:
+    for eid in order:
+        if eid not in descs:
+            continue
+        name, desc = descs[eid]
+        if name in names and size + len(name) + len(desc) + 4 <= max_chars:
             notes.append(f"  {name}: {desc}")
             new_keys.append("n:" + eid)
             size += len(name) + len(desc) + 4
