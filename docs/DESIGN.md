@@ -213,15 +213,17 @@ until set), after a capture that saved facts and at the end of session start. Cl
   the map's colors), the person's own groups kept after ours; and the **graphcraft brain** plugin
   (`obsidian/graphcraft-brain/`, plain JS, no build, no network) is copied to `.obsidian/plugins/` with a `data.json` of the colors. Only changed files
   are written. Obsidian asks the person to enable it; nothing turns it on for them.
-- The galaxy (the plugin keeps its id, `graphcraft-brain`): two levels drawn on a 2D canvas with a perspective
-  projection, yaw and pitch (left-drag), a pan (right- or shift-drag) and a zoom (wheel). The galaxy: the User as a
-  bright core, two log-spiral arms of background stars, a star system per project on the arms (biggest nearest the
-  core, its star sized by its memories, its hue from its name). A click flies in (0.7 s: the galaxy grows round the
-  system and fades as the system fades in). A solar system: the project's own note is the sun; around it, by kind,
-  ringed planets (projects put inside it), planets (decisions), red planets (problems; `status: open` from the vault
-  pulses, fixed is green), the asteroid belt (files), small bodies and icy bodies far out (unlinked tools and concepts;
-  preferences and people); a tool or concept linked to a planet is that planet's moon. Several planets share an orbit,
-  evenly spaced; inner orbits turn faster. Orbits hold while something is pointed at or selected.
+- The galaxy (the plugin keeps its id, `graphcraft-brain`): two levels drawn on a 2D canvas as dots, with a
+  perspective projection, yaw and pitch (left-drag), a roll on the screen, a pan (right- or shift-drag) and a zoom
+  (wheel). The galaxy, seen leaning (pitch 0.34, roll -0.42): a soft disk glow, 22,000 dots added up like light (a
+  warm bulge; blue-white arms on two log spirals with dust lanes cut out behind them; fainter stars between the arms),
+  400 still foreground stars, the User at the core, and a star per project on the arms. A click flies in (0.7 s).
+- A solar system, uncluttered: the project's own note is the sun. Up to 10 topic planets: the most linked memories
+  (a project put inside it always one), each taking its unclaimed links in the project as moons; what links to no
+  planet is bundled by kind into "Other <kind>" planets (3 or more); files and the last strays float in a dotted belt
+  halfway out. Planets are drawn as the black hole drew them (ringed giants 20+ moons, banded gas giants 8+, rocky 3+,
+  icy), lit from the sun, one per orbit, clouds never touching; moons are dots in their kind's colour (problems red and
+  pulsing while open, green once fixed). Orbits hold while something is pointed at or selected.
 - The details panel reads the note's first paragraph (Obsidian's cached read) and lists its links, each flying to its
   memory (into its system if need be). The legend is also the filters by kind, plus only open problems. Pause and the
   orbit speed are kept per vault (Obsidian's local storage). Search suggests every name (a datalist) and goes to a

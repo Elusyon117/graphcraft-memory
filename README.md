@@ -170,11 +170,12 @@ model, 5 a session start). Their facts belong to no project, and deleting a note
 `/graph-vault off` stops (the notes stay).
 
 **The memory galaxy.** graphcraft also puts a small Obsidian plugin in the vault, **graphcraft brain**: your memory
-as a galaxy. You are its bright core; each project is a star system on the spiral arms, sized by its memories. Click
-one (or pick it in the list on the left) and the view flies into its solar system: the project is the sun, decisions
-are planets, problems red planets that pulse while open (green once fixed), files an asteroid belt, tools and concepts
-moons of the planet they belong to, preferences and people small icy bodies far out, and a project you put inside it
-a ringed planet. Click a body for its details on the right: what it is, its links (click one to fly there), **Open
+as a galaxy of dots, leaning as galaxies are seen, with foreground stars. You are its bright core; each project is a
+star on the arms, brighter with more memories. Click one (or pick it in the list on the left) and the view flies into
+its solar system, kept uncluttered: the most linked memories are planets (giants with rings and bands for big topics,
+rocky or icy for small ones), each with the memories linked to it as moons; the rest are bundled by kind into planets
+like "Other decisions"; files and a few strays float in a dotted asteroid belt. Moons are dots in their kind's
+color, problems red while open and green once fixed, and a project you put inside it is a planet of its own. Click a body for its details on the right: what it is, its links (click one to fly there), **Open
 note**. Left-drag tilts, right-drag (or shift-drag) moves, the wheel zooms, double-click opens a note or goes back
 out, **Esc** closes the details and then returns to the galaxy, arrows turn, space pauses, **R** resets. The legend
 at the bottom left doubles as filters by kind, with **Only open problems**; **Pause**, an orbit speed slider and

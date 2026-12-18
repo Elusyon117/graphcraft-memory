@@ -1,7 +1,7 @@
 {
   "id": "graphcraft-brain",
   "name": "graphcraft brain",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "minAppVersion": "1.4.0",
   "description": "Your graphcraft-memory as a galaxy: you at its core, each project a star system; fly into one to see its memories as planets, moons and asteroids.",
   "author": "graphcraft-memory",

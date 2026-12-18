@@ -8,16 +8,18 @@
 const { Plugin, ItemView, setIcon } = require('obsidian')
 
 const VIEW = 'graphcraft-brain'
-const STARS = 6000 // background stars of the spiral arms
+const STARS = 22000 // dots of the galaxy's disk and bulge
+const FIELD = 420 // foreground stars
+const GALAXY_ROLL = -0.42 // the disk leans on the screen, as galaxies are seen
 const MAX_LABELS = 14
 const FALLBACK = '#9aa0aa'
 const KINDS = [ // what each kind of memory is in a solar system, for the legend and the filters
-  { key: 'decisions', label: 'Decisions', body: 'planets', kinds: ['decision'] },
-  { key: 'problems', label: 'Problems', body: 'red planets, pulsing while open', kinds: ['problem', 'crash_family'] },
-  { key: 'files', label: 'Files', body: 'the asteroid belt', kinds: ['file', 'asset'] },
-  { key: 'tools', label: 'Tools and concepts', body: 'moons of what they belong to', kinds: [] },
-  { key: 'people', label: 'Preferences and people', body: 'icy bodies far out', kinds: ['preference', 'person'] },
-  { key: 'projects', label: 'Projects inside it', body: 'ringed planets', kinds: ['project'] },
+  { key: 'decisions', label: 'Decisions', body: 'purple', kinds: ['decision'] },
+  { key: 'problems', label: 'Problems', body: 'red while open (pulsing), green once fixed', kinds: ['problem', 'crash_family'] },
+  { key: 'files', label: 'Files', body: 'grey', kinds: ['file', 'asset'] },
+  { key: 'tools', label: 'Tools, mods and concepts', body: 'amber, grey, green', kinds: [] },
+  { key: 'people', label: 'Preferences and people', body: 'pink, blue', kinds: ['preference', 'person'] },
+  { key: 'projects', label: 'Projects inside it', body: 'a planet of their own', kinds: ['project'] },
 ]
 const groupOf = kind => (KINDS.find(k => k.kinds.includes(kind)) || KINDS[3]).key
 
@@ -36,85 +38,177 @@ function hexA(hex, a) {
   return `rgba(${(v >> 16) & 255},${(v >> 8) & 255},${v & 255},${a.toFixed(3)})`
 }
 
-// ---- the galaxy: a bright core, two spiral arms of faint stars, and a star system per project on the arms.
+// ---- the galaxy, drawn as dots like a real spiral seen at an angle: a warm bulge, two arms of blue-white stars with
+// dark dust lanes between them, and a field of yellow and blue foreground stars. Each project is a star system on an arm.
 function galaxyStars(n) {
   const r = rng(3), pts = []
-  for (let i = 0; i < n; i++) {
-    const core = r() < 0.18
-    const rad = core ? Math.pow(r(), 2) * 0.9 : 0.6 + Math.pow(r(), 0.8) * 5.4
+  const gauss = () => (r() + r() + r() + r() - 2) / 2
+  while (pts.length < n) {
+    const kind = r()
+    if (kind < 0.24) { // the bulge: dense, warm, round
+      const rad = Math.abs(gauss()) * 1.3, a = r() * Math.PI * 2
+      pts.push({ r: rad, a, y: gauss() * 0.4 * Math.max(0.2, 1 - rad / 1.3), size: 0.7 + r() * 0.9, col: [255, 226 - rad * 25, 170 - rad * 35], al: 0.18 + 0.3 * (1 - Math.min(1, rad / 1.3)), tw: r() * 6.28 })
+      continue
+    }
+    // The disk: exponential in radius, crowded round two log-spiral arms.
+    const rad = 0.9 + Math.pow(r(), 0.85) * 5.3 // spread over the whole disk, thinning a little outward
     const arm = r() < 0.5 ? 0 : Math.PI
-    const a = core ? r() * Math.PI * 2 : arm + Math.log(rad) * 2.2 + (r() - 0.5) * (0.9 / Math.sqrt(rad))
-    const warm = Math.max(0, 1 - rad / 2.5)
-    pts.push({ r: rad, a, y: (r() - 0.5) * (core ? 0.35 : 0.12), size: 0.6 + r() * 1.3, warm, tw: r() * 6.28 })
+    const between = r() < 0.38 // the disk between the arms is full of stars too, only fainter
+    const spread = gauss() * (0.6 + 0.05 * rad) / Math.max(0.8, rad * 0.3)
+    const a = between ? r() * Math.PI * 2 : arm + Math.log(rad) * 2.4 + spread
+    const lane = Math.abs(Math.sin((a - Math.log(rad) * 2.4 - 0.55) )) // trailing each arm, a darker dust lane
+    if (rad > 1 && lane < 0.18 && r() < 0.75) continue
+    const dim = between ? 0.55 : 1
+    const t = Math.min(1, rad / 5), blue = r() < 0.6 + 0.3 * t
+    const col = blue ? [175 + 40 * r(), 195 + 40 * r(), 255] : [255, 215 + 30 * r(), 160 + 40 * r()]
+    pts.push({ r: rad, a, y: gauss() * 0.06, size: 0.6 + r() * (blue ? 1.2 : 0.8), col, al: dim * (0.1 + 0.32 * Math.min(1, rad / 2.5) * (1 - t * 0.5)) * (0.4 + r() * 0.6), tw: r() * 6.28 })
   }
   return pts
+}
+
+// Foreground stars, fixed on the screen: mostly small yellow dots, a few blue ones, now and then a bright one with a halo.
+function fieldStars(n) {
+  const r = rng(9), out = []
+  for (let i = 0; i < n; i++) {
+    const blue = r() < 0.18
+    out.push({ x: r(), y: r(), size: 0.8 + r() * (blue ? 1.6 : 1.2), col: blue ? [150, 185, 255] : [255, 200, 90], bright: r() < 0.02, tw: r() * 6.28 })
+  }
+  return out
 }
 
 // Systems on the arms, biggest nearest the core, alternating arms.
 function placeSystems(systems) {
   systems.forEach((s, i) => {
-    s.r = 1.25 + i * (4.4 / Math.max(1, systems.length))
-    s.a = (i % 2 ? Math.PI : 0) + Math.log(s.r) * 2.2
+    s.r = 1.3 + i * (4.2 / Math.max(1, systems.length))
+    s.a = (i % 2 ? Math.PI : 0) + Math.log(s.r) * 2.4
     s.y = 0
   })
 }
 
-// ---- a solar system: orbits by kind round the sun; tools and concepts as moons of what they are linked to.
+// ---- a solar system, uncluttered: its memories bundled by topic. The most linked memories become planets and take
+// the memories linked to them as moons; what is linked to no planet floats in the asteroid belt.
+const MAX_PLANETS = 10 // topics; the kind bundles come on top
+const MIN_MOONS = 2 // a memory needs this many of its own to be a planet
+function planetLook(moons, name) {
+  const h = hash(name)
+  const type = moons >= 20 ? 'ringed' : moons >= 8 ? 'gas' : moons >= 3 ? 'rocky' : 'icy'
+  return { type, hue: type === 'icy' ? 190 + (h % 40) : h % 360, bands: 4 + (h % 4), tilt: ((h >> 8) % 30 - 15) / 100, seed: h }
+}
+
 function placeSystem(sys, links) {
   const r = rng(hash(sys.name))
-  const by = new Map(KINDS.map(k => [k.key, []]))
-  for (const n of sys.members) by.get(groupOf(n.kind)).push(n)
-  const sun = sys.sunR
-  let orbit = sun * 2.2
-  const ring = (list, lanes, step, size, look) => { // planets on a few orbits, evenly round each
-    const per = Math.ceil(list.length / lanes)
-    for (let l = 0; l < lanes; l++) {
-      const lane = list.slice(l * per, (l + 1) * per)
-      orbit += step
-      lane.forEach((n, j) => {
-        Object.assign(n, { orbit, a: (j / lane.length) * Math.PI * 2 + l * 0.7, y: 0, size: size(n), look, moons: [] })
-      })
-    }
+  const inSys = new Set(sys.members)
+  const near = n => [...(links.get(n) || [])].filter(m => inSys.has(m))
+  const deg = new Map(sys.members.map(n => [n, near(n).length]))
+  const planets = [], moonOf = new Map()
+  const order = [...sys.members].sort((a, b) => (b.kind === 'project') - (a.kind === 'project') || deg.get(b) - deg.get(a) || a.name.localeCompare(b.name))
+  for (const c of order) { // a project put inside this one is always a planet; then topics, busiest first
+    if (planets.length >= MAX_PLANETS || moonOf.has(c)) continue
+    const free = near(c).filter(m => !moonOf.has(m) && !planets.includes(m))
+    if (c.kind !== 'project' && free.length < MIN_MOONS) continue
+    planets.push(c)
+    for (const m of free) moonOf.set(m, c)
   }
-  const big = n => 0.055 + Math.min(n.deg, 14) * 0.008
-  const lanes = (n, per) => Math.max(1, Math.ceil(n / per))
-  ring(by.get('projects'), lanes(by.get('projects').length, 6), 0.42, n => 0.11 + Math.min(n.deg, 20) * 0.004, 'ringed')
-  ring(by.get('decisions'), lanes(by.get('decisions').length, 26), 0.3, big, 'planet')
-  ring(by.get('problems'), lanes(by.get('problems').length, 22), 0.3, big, 'problem')
-  const belt = orbit + 0.45 // the asteroid belt
-  for (const n of by.get('files')) Object.assign(n, { orbit: belt + (r() - 0.5) * 0.35, a: r() * Math.PI * 2, y: (r() - 0.5) * 0.06, size: 0.026, look: 'asteroid' })
-  orbit = belt + 0.35
-  // Moons: a tool or concept goes round the planet it is linked to (the busiest one), else out among the icy bodies.
-  const planets = new Set([...by.get('projects'), ...by.get('decisions'), ...by.get('problems')])
-  const loose = []
-  for (const n of by.get('tools')) {
-    const host = [...(links.get(n) || [])].filter(m => planets.has(m)).sort((a, b) => b.deg - a.deg)[0]
-    if (host) { host.moons.push(n); Object.assign(n, { host, look: 'moon', size: 0.02 + Math.min(n.deg, 10) * 0.002 }) } else loose.push(n)
+  for (const n of sys.members) { // a memory still loose joins a planet it is linked to
+    if (planets.includes(n) || moonOf.has(n)) continue
+    const host = near(n).find(m => planets.includes(m))
+    if (host) moonOf.set(n, host)
   }
-  for (const p of planets) p.moons.forEach((m, k) => Object.assign(m, { lr: p.size * 1.6 + 0.03 * (k % 4 + 1), la: (k * 2.4) % 6.28, ly: (r() - 0.5) * 0.02 }))
-  ring(loose, lanes(loose.length, 28), 0.28, n => 0.032 + Math.min(n.deg, 10) * 0.004, 'small')
-  ring(by.get('people'), lanes(by.get('people').length, 28), 0.3, () => 0.03, 'icy')
-  sys.reach = orbit + 0.2
+  for (const n of sys.members) { delete n.host; delete n.belt; n.isPlanet = false; n.moons = [] }
+  for (const [m, host] of moonOf) host.moons.push(m)
+  // What links to no topic is bundled by kind ("Other decisions", ...), so the belt keeps only files and a few strays.
+  const loose = sys.members.filter(n => !planets.includes(n) && !moonOf.has(n))
+  for (const k of KINDS) {
+    if (k.key === 'files' || k.key === 'projects') continue
+    const these = loose.filter(n => groupOf(n.kind) === k.key)
+    if (these.length < 3) continue
+    const group = { name: `Other ${k.label.toLowerCase()}`, kind: k.kinds[0] || 'concept', virtual: true, deg: 0, color: these[0].color,
+      project: sys.name, system: sys, moons: these, status: '' }
+    planets.push(group)
+    for (const m of these) moonOf.set(m, group)
+  }
+  planets.sort((a, b) => b.moons.length - a.moons.length)
+  const most = Math.max(1, ...planets.map(p => p.moons.length))
+  const belt = sys.members.filter(n => !planets.includes(n) && !moonOf.has(n))
+  sys.groups = planets.filter(p => p.virtual)
+  // Orbits from the sun out, far enough apart that moon clouds never touch; the belt halfway out.
+  let edge = sys.sunR * 2.4
+  const half = Math.ceil(planets.length / 2)
+  planets.forEach((p, i) => {
+    if (i === half) { sys.belt = { from: edge + 0.15, to: edge + 0.55 + 0.006 * belt.length }; edge = sys.belt.to + 0.15 }
+    const size = 0.1 + 0.11 * Math.sqrt(p.moons.length / most)
+    const cloud = size * 1.5 + 0.05 + 0.012 * Math.sqrt(p.moons.length)
+    Object.assign(p, { isPlanet: true, size, cloud, orbit: edge + cloud, a: i * 2.39996 + r(), y: 0, look: planetLook(p.moons.length, p.name) })
+    edge = p.orbit + cloud + 0.12
+    p.moons.forEach(m => Object.assign(m, { host: p, lr: size * 1.35 + Math.sqrt(r()) * (cloud - size * 1.35), la: r() * Math.PI * 2, ly: (r() - 0.5) * size * 0.6 }))
+  })
+  if (!sys.belt) { sys.belt = { from: edge + 0.15, to: edge + 0.55 + 0.006 * belt.length }; edge = sys.belt.to + 0.15 }
+  for (const n of belt) Object.assign(n, { belt: true, orbit: sys.belt.from + r() * (sys.belt.to - sys.belt.from), a: r() * Math.PI * 2, y: (r() - 0.5) * 0.05 })
+  sys.planets = planets
+  sys.dust = Array.from({ length: 700 }, () => ({ orbit: sys.belt.from + r() * (sys.belt.to - sys.belt.from), a: r() * Math.PI * 2, y: (r() - 0.5) * 0.06, size: 0.6 + r() * 1.1 }))
+  sys.reach = edge + 0.1
 }
 
 // Kepler: inner orbits turn faster.
 const speed = (r, unit) => 0.25 / Math.pow(Math.max(0.3, r / unit), 1.5)
 
-function project(p, view) { // rotate (yaw, then pitch), perspective, pan
+function project(p, view) { // rotate (yaw, then pitch), perspective, roll on the screen, pan
   const cy = Math.cos(view.yaw), sy = Math.sin(view.yaw), cp = Math.cos(view.pitch), sp = Math.sin(view.pitch)
   const x1 = p.x * cy + p.z * sy, z1 = -p.x * sy + p.z * cy
   const y2 = p.y * cp - z1 * sp, z2 = p.y * sp + z1 * cp
   const f = view.dist / (view.dist - z2)
-  return { sx: view.cx + view.px + x1 * f * view.scale, sy: view.cy + view.py - y2 * f * view.scale, depth: z2, f }
+  let dx = x1 * f * view.scale, dy = -y2 * f * view.scale
+  if (view.roll) { const c = Math.cos(view.roll), s = Math.sin(view.roll); [dx, dy] = [dx * c - dy * s, dx * s + dy * c] }
+  return { sx: view.cx + view.px + dx, sy: view.cy + view.py + dy, depth: z2, f }
 }
 const polar = (r, a, y = 0) => ({ x: r * Math.cos(a), y, z: r * Math.sin(a) })
+
+// A planet the way the black hole drew them: bands on giants, craters on rock, ice; lit from its sun.
+function drawPlanet(g, x, y, R, L, light, pitch, dim) {
+  const lx = light.sx - x, ly = light.sy - y, ll = Math.hypot(lx, ly) || 1
+  const ringRx = R * 2.1, ringRy = ringRx * Math.max(0.12, Math.abs(Math.sin(pitch)))
+  const ring = (from, to) => {
+    g.strokeStyle = hsl(L.hue + 30, 45, 72, dim ? 0.12 : 0.55)
+    g.lineWidth = Math.max(1.5, R * 0.18)
+    g.beginPath(); g.ellipse(x, y, ringRx, ringRy, L.tilt, from, to); g.stroke()
+    g.lineWidth = 1
+  }
+  if (L.type === 'ringed') ring(Math.PI, Math.PI * 2)
+  g.save()
+  g.globalAlpha *= dim ? 0.3 : 1
+  g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.clip()
+  g.fillStyle = L.type === 'icy' ? hsl(L.hue, 35, 78) : L.type === 'rocky' ? hsl(L.hue, 28, 46) : hsl(L.hue, 55, 52)
+  g.fillRect(x - R, y - R, R * 2, R * 2)
+  const rr = rng(L.seed)
+  if (L.type === 'ringed' || L.type === 'gas') {
+    for (let i = 0; i < L.bands * 2; i++) {
+      const by = y - R + (i + rr() * 0.6) * (R * 2) / (L.bands * 2)
+      g.fillStyle = hsl(L.hue + (rr() - 0.5) * 40, 50, 35 + rr() * 35, 0.45)
+      g.fillRect(x - R, by, R * 2, R * (0.12 + rr() * 0.22))
+    }
+  } else {
+    for (let i = 0; i < (L.type === 'rocky' ? 6 : 3); i++) {
+      const a = rr() * Math.PI * 2, d = rr() * R * 0.75, cr = R * (0.08 + rr() * 0.16)
+      g.fillStyle = L.type === 'rocky' ? 'rgba(0,0,0,0.28)' : 'rgba(80,110,140,0.25)'
+      g.beginPath(); g.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, cr, 0, Math.PI * 2); g.fill()
+    }
+  }
+  const shade = g.createRadialGradient(x + lx / ll * R * 0.5, y + ly / ll * R * 0.5, R * 0.1, x, y, R * 1.15)
+  shade.addColorStop(0, 'rgba(255,240,220,0.35)')
+  shade.addColorStop(0.55, 'rgba(0,0,0,0)')
+  shade.addColorStop(1, 'rgba(0,0,0,0.85)')
+  g.fillStyle = shade
+  g.fillRect(x - R, y - R, R * 2, R * 2)
+  g.restore()
+  if (L.type === 'ringed') ring(0, Math.PI)
+}
 
 // ---- the view
 class BrainView extends ItemView {
   constructor(leaf, plugin) {
     super(leaf)
     this.plugin = plugin
-    this.view = { yaw: 0, pitch: 0.55, dist: 14, scale: 80, cx: 0, cy: 0, px: 0, py: 0 }
+    this.view = { yaw: 0, pitch: 0.34, dist: 14, scale: 80, cx: 0, cy: 0, px: 0, py: 0 }
     this.nodes = []
     this.systems = []
     this.sys = null // the solar system shown, or null for the galaxy
@@ -162,6 +256,7 @@ class BrainView extends ItemView {
     this.registerDomEvent(reset, 'click', () => this.resetView())
     this.info = root.createDiv({ cls: 'gcb-info' })
     this.stars = galaxyStars(STARS)
+    this.field = fieldStars(FIELD)
     this.rebuild()
     this.registerEvent(this.app.metadataCache.on('resolved', () => this.rebuildSoon()))
     this.wire()
@@ -268,9 +363,10 @@ class BrainView extends ItemView {
     this.legend.empty()
     this.legend.createDiv({ cls: 'gcb-legend-head', text: this.sys ? 'In a solar system' : 'The galaxy' })
     if (!this.sys) {
-      this.legend.createDiv({ cls: 'gcb-legend-row', text: 'Core: you · each star: a project, sized by its memories. Click one to fly in.' })
+      this.legend.createDiv({ cls: 'gcb-legend-row', text: 'The bright core is you. Each star is a project, brighter with more memories: click one to fly into its solar system.' })
       return
     }
+    this.legend.createDiv({ cls: 'gcb-legend-row', text: 'Planets are topics: a memory, with the memories linked to it as its moons. The dotted belt holds memories on their own. Dots take their kind\'s colour:' })
     for (const k of KINDS) {
       const r = this.legend.createEl('label', { cls: 'gcb-legend-row' })
       const box = r.createEl('input', { attr: { type: 'checkbox' } })
@@ -309,9 +405,11 @@ class BrainView extends ItemView {
     close.addEventListener('click', () => this.showPanel(null))
     this.panel.createDiv({ cls: 'gcb-panel-name', text: n.name })
     const what = this.panel.createDiv({ cls: 'gcb-panel-desc' })
-    const open = this.panel.createEl('button', { cls: 'gcb-btn', text: 'Open note' })
-    open.addEventListener('click', () => this.app.workspace.openLinkText(n.path, '', true))
-    const near = [...(this.links.get(n) || [])].sort((a, b) => b.deg - a.deg)
+    if (n.path) {
+      const open = this.panel.createEl('button', { cls: 'gcb-btn', text: 'Open note' })
+      open.addEventListener('click', () => this.app.workspace.openLinkText(n.path, '', true))
+    } else what.setText(`${n.moons.length} memories of this kind that link to no topic planet here.`)
+    const near = [...(n.virtual ? n.moons : this.links.get(n) || [])].sort((a, b) => b.deg - a.deg)
     if (near.length) {
       this.panel.createDiv({ cls: 'gcb-panel-sub', text: `Linked (${near.length})` })
       const ul = this.panel.createDiv({ cls: 'gcb-panel-links' })
@@ -320,6 +418,7 @@ class BrainView extends ItemView {
         b.addEventListener('click', () => this.goTo(m))
       }
     }
+    if (!n.path) return
     try { // the description: the note's first paragraph after its title and trail
       const file = this.app.vault.getAbstractFileByPath(n.path)
       const text = file ? await this.app.vault.cachedRead(file) : ''
@@ -334,12 +433,14 @@ class BrainView extends ItemView {
     if (!s) return
     this.trans = { from: this.sys, to: s, t: 0 }
     this.sys = s
+    Object.assign(this.view, { pitch: 0.55, px: 0, py: 0 }); this.zoomed = false // a system is seen from a little above
     this.drawList(); this.drawLegend(); this.drawTrail()
   }
   goGalaxy() {
     if (!this.sys) return this.resetView()
     this.trans = { from: this.sys, to: null, t: 0 }
     this.sys = null
+    Object.assign(this.view, { pitch: 0.34, px: 0, py: 0 }); this.zoomed = false // the galaxy, leaning, as galaxies are seen
     this.drawList(); this.drawLegend(); this.drawTrail()
   }
   goTo(n) { // a memory anywhere: into its system if need be, then select it
@@ -349,7 +450,7 @@ class BrainView extends ItemView {
     this.showPanel(n)
   }
   resetView() {
-    Object.assign(this.view, { yaw: 0, pitch: 0.55, px: 0, py: 0 })
+    Object.assign(this.view, { yaw: 0, pitch: this.sys ? 0.55 : 0.34, px: 0, py: 0 })
     this.zoomed = false
   }
 
@@ -449,24 +550,29 @@ class BrainView extends ItemView {
     for (const p of this.stars) p.a += step * 0.05 / Math.pow(Math.max(0.4, p.r), 1.2)
     if (!hold) {
       for (const s of this.systems) s.a += step * 0.03 / Math.pow(s.r, 1.2)
-      if (this.sys) for (const n of this.sys.members) {
-        if (n.host) n.la += step * 1.2
-        else n.a += step * speed(n.orbit, this.sys.sunR * 3)
+      if (this.sys) {
+        for (const n of this.sys.members) {
+          if (n.host) n.la += step * 1.2
+          else if (!n.isPlanet) n.a += step * speed(n.orbit, this.sys.sunR * 3)
+        }
+        for (const p of this.sys.planets) p.a += step * speed(p.orbit, this.sys.sunR * 3)
       }
     }
     if (this.trans) this.trans.t = Math.min(1, this.trans.t + dt / 0.7)
     const tr = this.trans, ease = tr ? 1 - Math.pow(1 - tr.t, 3) : 1
     if (tr && tr.t >= 1) this.trans = null
-    const fit = s => Math.min((w - 280) / 2, h * 0.45) / (s ? s.reach : 6.2)
+    const fit = s => Math.min((w - 280) / 2, h * 0.45) / (s ? s.reach : 5.4)
     // Galaxy scale, or system scale; a flight goes between them through the chosen system.
     this.drawn = []
     if (tr) {
+      this.baseScale = fit(null)
       const s = tr.to || tr.from, goingIn = !!tr.to
       const k = goingIn ? ease : 1 - ease // 0: galaxy, 1: system
       this.drawGalaxy(g, w, h, fit(null) * (1 + k * 14), s, (1 - k) * (1 - k))
       if (k > 0.05) this.drawSystem(g, s, fit(s) * (0.2 + 0.8 * k), k)
       return
     }
+    this.baseScale = fit(null)
     if (!this.zoomed) v.scale = fit(this.sys)
     if (this.sys) this.drawSystem(g, this.sys, v.scale, 1)
     else this.drawGalaxy(g, w, h, v.scale, null, 1)
@@ -476,7 +582,7 @@ class BrainView extends ItemView {
   /** The galaxy; `toward` and a big scale make the flight into one system. */
   drawGalaxy(g, w, h, scale, toward, alpha) {
     if (alpha <= 0.01) return
-    const v = { ...this.view, scale }
+    const v = { ...this.view, scale, roll: GALAXY_ROLL }
     if (toward) { // the flight: the chosen system slides to the middle as the view closes in
       const p = project(polar(toward.r, toward.a), { ...v, px: 0, py: 0 })
       const k = scale / this.view.scale - 1
@@ -484,155 +590,165 @@ class BrainView extends ItemView {
       v.py = (v.cy - p.sy) * Math.min(1, k / 3)
     }
     g.globalAlpha = alpha
-    for (const p of this.stars) { // the arms: warm near the core, blue-white out on the arms, twinkling
+    for (const s of this.field) { // the foreground stars, still
+      const tw = 0.7 + 0.3 * Math.sin(this.t * 1.5 + s.tw)
+      g.fillStyle = `rgba(${s.col[0]},${s.col[1]},${s.col[2]},${0.75 * tw})`
+      g.fillRect(s.x * w, s.y * h, s.size, s.size)
+      if (s.bright) {
+        const halo = g.createRadialGradient(s.x * w, s.y * h, 0, s.x * w, s.y * h, 9)
+        halo.addColorStop(0, `rgba(${s.col[0]},${s.col[1]},${s.col[2]},0.8)`)
+        halo.addColorStop(1, `rgba(${s.col[0]},${s.col[1]},${s.col[2]},0)`)
+        g.fillStyle = halo
+        g.fillRect(s.x * w - 9, s.y * h - 9, 18, 18)
+      }
+    }
+    // The glow under the disk, then its dots, added up like light.
+    const core = project({ x: 0, y: 0, z: 0 }, v)
+    if (!toward) {
+      const cr = 6.4 * scale // the whole disk's soft light, the core brightest
+      const glow = g.createRadialGradient(core.sx, core.sy, 0, core.sx, core.sy, cr)
+      glow.addColorStop(0, 'rgba(255,246,220,0.95)')
+      glow.addColorStop(0.05, 'rgba(255,225,165,0.6)')
+      glow.addColorStop(0.16, 'rgba(225,195,145,0.28)')
+      glow.addColorStop(0.5, 'rgba(130,150,220,0.13)')
+      glow.addColorStop(0.85, 'rgba(110,130,210,0.04)')
+      glow.addColorStop(1, 'rgba(120,130,200,0)')
+      g.fillStyle = glow
+      g.save(); g.translate(core.sx, core.sy); g.rotate(GALAXY_ROLL); g.scale(1, Math.max(0.25, Math.abs(Math.sin(v.pitch)) * 0.6 + 0.15))
+      g.beginPath(); g.arc(0, 0, cr, 0, Math.PI * 2); g.fill(); g.restore()
+    }
+    g.globalCompositeOperation = 'lighter'
+    for (const p of this.stars) {
       const s = project(polar(p.r, p.a, p.y), v)
       if (s.sx < -5 || s.sy < -5 || s.sx > w + 5 || s.sy > h + 5) continue
-      const tw = 0.75 + 0.25 * Math.sin(this.t * 2 + p.tw)
-      g.fillStyle = p.warm > 0 ? `rgba(255,${Math.round(225 - 40 * p.warm)},${Math.round(190 - 80 * p.warm)},${(0.35 + 0.5 * p.warm) * tw})`
-        : `rgba(190,205,255,${0.45 * tw})`
+      const tw = 0.8 + 0.2 * Math.sin(this.t * 2 + p.tw)
+      g.fillStyle = `rgba(${p.col[0] | 0},${p.col[1] | 0},${p.col[2] | 0},${(p.al * tw).toFixed(3)})`
       g.fillRect(s.sx, s.sy, p.size * s.f, p.size * s.f)
     }
-    // The core: you (left out of a flight, where it would fill the screen).
-    const core = project({ x: 0, y: 0, z: 0 }, v), cr = 0.7 * scale
-    if (!toward) {
-    const glow = g.createRadialGradient(core.sx, core.sy, 0, core.sx, core.sy, cr)
-    glow.addColorStop(0, 'rgba(255,250,235,0.95)')
-    glow.addColorStop(0.25, 'rgba(255,214,150,0.45)')
-    glow.addColorStop(1, 'rgba(255,170,90,0)')
-    g.fillStyle = glow
-    g.beginPath(); g.arc(core.sx, core.sy, cr, 0, Math.PI * 2); g.fill()
-    }
+    g.globalCompositeOperation = 'source-over'
     if (this.center && !toward) {
-      this.drawn.push({ sx: core.sx, sy: core.sy, r: Math.max(10, cr * 0.25), ref: this.center })
+      this.drawn.push({ sx: core.sx, sy: core.sy, r: 14, ref: this.center, label: 'YOU', hue: 45, big: 1e7 })
       this.center.s = core
     }
-    // The systems: a star in the project's colour with a soft halo, sized by its memories.
+    // The systems: a bright star in the project's colour, sized by its memories.
     const sel = this.selected
     for (const s of this.systems) {
-      const p = project(polar(s.r, s.a), v), R = Math.max(3, s.sunR * scale * p.f * 0.9)
+      const p = project(polar(s.r, s.a), v), R = Math.max(2.5, (2.2 + 5 * Math.sqrt(s.count / 400)) * (scale / this.baseScale))
       s.s = p
-      const on = this.hover?.system === s && this.hover.kind === 'system'
-      const halo = g.createRadialGradient(p.sx, p.sy, 0, p.sx, p.sy, R * 4)
-      halo.addColorStop(0, hsl(s.hue, 85, 75, 0.55))
-      halo.addColorStop(1, hsl(s.hue, 85, 60, 0))
+      const halo = g.createRadialGradient(p.sx, p.sy, 0, p.sx, p.sy, R * 5)
+      halo.addColorStop(0, hsl(s.hue, 90, 75, 0.7))
+      halo.addColorStop(1, hsl(s.hue, 90, 60, 0))
       g.fillStyle = halo
-      g.beginPath(); g.arc(p.sx, p.sy, R * 4, 0, Math.PI * 2); g.fill()
-      g.fillStyle = hsl(s.hue, 70, 82)
-      g.beginPath(); g.arc(p.sx, p.sy, R, 0, Math.PI * 2); g.fill()
-      if (on || (sel && sel.system === s)) { g.strokeStyle = '#ffffff'; g.beginPath(); g.arc(p.sx, p.sy, R + 5, 0, Math.PI * 2); g.stroke() }
+      g.beginPath(); g.arc(p.sx, p.sy, R * 5, 0, Math.PI * 2); g.fill()
+      g.fillStyle = '#ffffff'
+      g.fillRect(p.sx - R / 2, p.sy - R / 2, R, R)
+      const on = (this.hover?.kind === 'system' && this.hover.system === s) || (sel && sel.system === s)
+      if (on) { g.strokeStyle = '#ffffff'; g.beginPath(); g.arc(p.sx, p.sy, R * 2 + 4, 0, Math.PI * 2); g.stroke() }
       if (!toward) {
         const ref = { kind: 'system', system: s, name: s.name }
         if (this.hover?.kind === 'system' && this.hover.system === s) this.hover = ref
-        this.drawn.push({ sx: p.sx, sy: p.sy, r: R * 1.5, ref, label: `${s.name.toUpperCase()} · ${s.count}`, hue: s.hue, big: s.count })
+        this.drawn.push({ sx: p.sx, sy: p.sy, r: R * 2, ref, label: `${s.name.toUpperCase()} · ${s.count}`, hue: s.hue, big: s.count })
       }
     }
     g.globalAlpha = 1
   }
 
-  /** One solar system: the sun, orbits, planets with moons, the asteroid belt, icy bodies; links of the selected. */
+  /** One solar system: the sun, orbits, topic planets with their moons, the asteroid belt; links of the selected. */
   drawSystem(g, sys, scale, alpha) {
     const v = { ...this.view, scale }
     g.globalAlpha = alpha
-    const where = n => n.host ? (() => { const h = where(n.host); return { x: h.x + n.lr * Math.cos(n.la), y: n.ly, z: h.z + n.lr * Math.sin(n.la) } })()
-      : polar(n.orbit, n.a, n.y)
     const shown = n => !this.hidden.has(groupOf(n.kind)) && !(this.onlyOpen && groupOf(n.kind) === 'problems' && n.status !== 'open')
-    // Orbits: faint ellipses for the planets' lanes.
-    const lanes = new Set(sys.members.filter(n => !n.host && n.look !== 'asteroid' && shown(n)).map(n => n.orbit))
-    g.strokeStyle = 'rgba(255,255,255,0.06)'
-    for (const o of lanes) {
+    const where = n => n.host ? (() => { const h = polar(n.host.orbit, n.host.a); return { x: h.x + n.lr * Math.cos(n.la), y: n.ly, z: h.z + n.lr * Math.sin(n.la) } })()
+      : polar(n.orbit, n.a, n.y)
+    const ellipse = (o, style) => {
+      g.strokeStyle = style
       g.beginPath()
-      for (let i = 0; i <= 72; i++) {
-        const s = project(polar(o, (i / 72) * Math.PI * 2), v)
+      for (let i = 0; i <= 90; i++) {
+        const s = project(polar(o, (i / 90) * Math.PI * 2), v)
         i ? g.lineTo(s.sx, s.sy) : g.moveTo(s.sx, s.sy)
       }
       g.stroke()
     }
+    for (const p of sys.planets) ellipse(p.orbit, 'rgba(255,255,255,0.07)')
     // The sun.
     const sun = project({ x: 0, y: 0, z: 0 }, v), R = sys.sunR * scale * sun.f
-    const glow = g.createRadialGradient(sun.sx, sun.sy, R * 0.6, sun.sx, sun.sy, R * 3.2)
-    glow.addColorStop(0, hsl(sys.hue, 90, 72, 0.6))
+    const glow = g.createRadialGradient(sun.sx, sun.sy, R * 0.5, sun.sx, sun.sy, R * 3.4)
+    glow.addColorStop(0, hsl(sys.hue, 90, 72, 0.65))
     glow.addColorStop(1, hsl(sys.hue, 90, 55, 0))
     g.fillStyle = glow
-    g.beginPath(); g.arc(sun.sx, sun.sy, R * 3.2, 0, Math.PI * 2); g.fill()
-    const body = g.createRadialGradient(sun.sx - R * 0.3, sun.sy - R * 0.3, R * 0.1, sun.sx, sun.sy, R)
-    body.addColorStop(0, hsl(sys.hue, 80, 92))
-    body.addColorStop(1, hsl(sys.hue, 85, 62))
-    g.fillStyle = body
+    g.beginPath(); g.arc(sun.sx, sun.sy, R * 3.4, 0, Math.PI * 2); g.fill()
+    g.fillStyle = hsl(sys.hue, 80, 88)
     g.beginPath(); g.arc(sun.sx, sun.sy, R, 0, Math.PI * 2); g.fill()
     if (sys.sun && alpha > 0.9) {
       sys.sun.s = sun
       this.drawn.push({ sx: sun.sx, sy: sun.sy, r: R, ref: sys.sun, label: `${sys.name.toUpperCase()} · ${sys.count}`, hue: sys.hue, big: 1e6 })
     }
-    // Bodies, far first.
-    const items = sys.members.filter(shown).map(n => { n.s = project(where(n), v); return n }).sort((a, b) => a.s.depth - b.s.depth)
+    // The asteroid belt: dust, and the memories that belong to no topic.
+    g.globalCompositeOperation = 'lighter'
+    for (const d of sys.dust) {
+      const s = project(polar(d.orbit, d.a, d.y), v)
+      g.fillStyle = 'rgba(170,155,130,0.35)'
+      g.fillRect(s.sx, s.sy, d.size * s.f, d.size * s.f)
+    }
+    g.globalCompositeOperation = 'source-over'
     const sel = this.selected, lit = this.hover && this.hover.path ? this.hover : sel
-    const near = lit ? this.links.get(lit) || new Set() : null
-    // Links of the selected (or pointed at) memory, under the bodies.
-    if (lit && lit.s && alpha > 0.9) {
+    const near = lit ? new Set(lit.virtual ? lit.moons : this.links.get(lit) || []) : null
+    const dot = (n, size) => { // a memory as a dot in its kind's colour; problems red while open, green once fixed
+      if (!shown(n)) return
+      n.s = project(where(n), v)
+      const dim = lit && n !== lit && !near.has(n)
+      const open = groupOf(n.kind) === 'problems' && n.status === 'open'
+      const col = groupOf(n.kind) === 'problems' ? (open ? '#ff5a3c' : '#5fbf72') : n.color
+      const sz = size * n.s.f * (open ? 1 + 0.25 * Math.sin(this.t * 4 + (hash(n.name) % 10)) : 1)
+      g.fillStyle = hexA(col, dim ? 0.2 : 0.95)
+      g.fillRect(n.s.sx - sz / 2, n.s.sy - sz / 2, sz, sz)
+      if (n === sel) { g.strokeStyle = '#ffffff'; g.strokeRect(n.s.sx - sz - 2, n.s.sy - sz - 2, sz * 2 + 4, sz * 2 + 4) }
+      if (alpha > 0.9) this.drawn.push({ sx: n.s.sx, sy: n.s.sy, r: sz, ref: n, label: n.name, kindLabel: n.kind, color: col, big: n.deg, dim, small: true })
+    }
+    for (const n of sys.members) if (n.belt) dot(n, 2.6 + Math.min(n.deg, 8) * 0.2)
+    // Links of the selected (or pointed at) memory.
+    const placed = n => n.s && (n.belt || n.host || n.isPlanet) && n.system === sys
+    if (lit && alpha > 0.9) {
+      if (!lit.s) lit.s = project(where(lit), v)
       g.lineWidth = 1
-      for (const m of near) if (m.s && m.system === sys && shown(m)) {
-        g.strokeStyle = hexA(m.color, 0.7)
+      for (const m of near) {
+        if (!placed(m) || !shown(m)) continue
+        g.strokeStyle = hexA(m.color, 0.65)
         g.beginPath(); g.moveTo(lit.s.sx, lit.s.sy); g.lineTo(m.s.sx, m.s.sy); g.stroke()
       }
     }
-    for (const n of items) {
-      const r = Math.max(n.look === 'asteroid' ? 1.2 : 2, n.size * scale * n.s.f)
-      const dim = lit && n !== lit && !near.has(n)
-      this.body(g, n, n.s.sx, n.s.sy, r, dim ? 0.25 : 1, sun)
-      if (n === sel) { g.strokeStyle = '#ffffff'; g.beginPath(); g.arc(n.s.sx, n.s.sy, r + 4, 0, Math.PI * 2); g.stroke() }
-      if (alpha > 0.9) this.drawn.push({ sx: n.s.sx, sy: n.s.sy, r, ref: n, label: n.name, kindLabel: n.kind, color: n.color, big: n.deg, dim })
+    // Planets, far first, each with its moons: those behind it first, then the planet, then those in front.
+    const ps = sys.planets.map(p => { p.s = project(polar(p.orbit, p.a), v); return p }).sort((a, b) => a.s.depth - b.s.depth)
+    for (const p of ps) {
+      const pr = Math.max(4, p.size * scale * p.s.f)
+      const ms = p.moons.map(m => { m.s = project(where(m), v); return m })
+      for (const m of ms) if (m.s.depth < p.s.depth) dot(m, 2.4 + Math.min(m.deg, 8) * 0.2)
+      const dim = (lit && p !== lit && !near.has(p) && !ms.includes(lit)) || !shown(p)
+      drawPlanet(g, p.s.sx, p.s.sy, pr, p.look, sun, v.pitch, dim)
+      if (p === sel) { g.strokeStyle = '#ffffff'; g.beginPath(); g.arc(p.s.sx, p.s.sy, pr + 5, 0, Math.PI * 2); g.stroke() }
+      for (const m of ms) if (m.s.depth >= p.s.depth) dot(m, 2.4 + Math.min(m.deg, 8) * 0.2)
+      if (alpha > 0.9) this.drawn.push({ sx: p.s.sx, sy: p.s.sy, r: pr, ref: p, label: `${p.name} · ${p.moons.length}`, kindLabel: p.virtual ? 'bundle' : p.kind, color: p.color, big: 1e5 + p.moons.length })
     }
     g.globalAlpha = 1
-  }
-
-  /** One body by what it is. */
-  body(g, n, x, y, r, a, sun) {
-    g.globalAlpha *= a
-    const lx = sun.sx - x, ly = sun.sy - y, ll = Math.hypot(lx, ly) || 1
-    if (n.look === 'asteroid') {
-      g.fillStyle = 'rgba(170,160,145,0.9)'
-      g.beginPath(); g.ellipse(x, y, r, r * 0.7, (hash(n.name) % 6) / 2, 0, Math.PI * 2); g.fill()
-    } else {
-      const open = n.look === 'problem' && n.status === 'open'
-      const pulse = open ? 1 + 0.25 * Math.sin(this.t * 4 + (hash(n.name) % 10)) : 1
-      const base = n.look === 'problem' ? (open ? '#e0533a' : '#5aa86a') : n.look === 'icy' ? '#cfe3f2'
-        : n.look === 'moon' ? '#b9b4aa' : n.look === 'ringed' ? `hsl(${hash(n.name) % 360},55%,58%)` : n.color
-      if (open) { // a soft red pulse round an open problem
-        const halo = g.createRadialGradient(x, y, r, x, y, r * 2.6 * pulse)
-        halo.addColorStop(0, 'rgba(255,80,60,0.45)')
-        halo.addColorStop(1, 'rgba(255,80,60,0)')
-        g.fillStyle = halo
-        g.beginPath(); g.arc(x, y, r * 2.6 * pulse, 0, Math.PI * 2); g.fill()
-      }
-      if (n.look === 'ringed') {
-        g.strokeStyle = 'rgba(230,220,190,0.6)'
-        g.lineWidth = Math.max(1, r * 0.25)
-        g.beginPath(); g.ellipse(x, y, r * 2.1, r * 2.1 * Math.max(0.15, Math.abs(Math.sin(this.view.pitch))), 0.2, 0, Math.PI * 2); g.stroke()
-        g.lineWidth = 1
-      }
-      const grad = g.createRadialGradient(x + lx / ll * r * 0.45, y + ly / ll * r * 0.45, r * 0.1, x, y, r * 1.1)
-      grad.addColorStop(0, '#ffffff')
-      grad.addColorStop(0.25, base)
-      grad.addColorStop(1, 'rgba(0,0,0,0.85)')
-      g.fillStyle = grad
-      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill()
-    }
-    g.globalAlpha /= a
   }
 
   /** Names: the pointed-at, the selected and its links first, then the biggest, never two on top of each other. */
   drawLabels(g) {
     g.font = '10px ' + getComputedStyle(document.body).getPropertyValue('--font-monospace')
     const w = this.canvas.clientWidth
+    // A moon or belt dot is named only when it is pointed at, selected or linked to the selected: planets carry names.
     const want = this.drawn.filter(d => d.label && !d.dim)
-    const first = new Set([this.hover, this.selected, ...(this.selected ? this.links.get(this.selected) || [] : [])])
+    const sel = this.selected
+    const first = new Set([this.hover, sel, ...(sel ? (sel.virtual ? sel.moons : this.links.get(sel) || []) : [])])
+    for (let i = want.length - 1; i >= 0; i--) if (want[i].small && !first.has(want[i].ref)) want.splice(i, 1)
     want.sort((a, b) => (first.has(b.ref) - first.has(a.ref)) || (b.big || 0) - (a.big || 0))
     const boxes = []
     let n = 0
     for (const d of want) {
       if (n >= MAX_LABELS && !first.has(d.ref)) break
       const top = d.kindLabel ? d.kindLabel.toUpperCase() : ''
-      const name = d.label.length > 34 ? '…' + d.label.slice(-33) : d.label
+      // A long path keeps its end (it tells files apart); a long name its start.
+      const name = d.label.length <= 34 ? d.label : /[\\/]|\.\w+$/.test(d.label) ? '…' + d.label.slice(-33) : d.label.slice(0, 33) + '…'
       const wd = Math.max(g.measureText(top).width, g.measureText(name).width) + 10, hgt = top ? 26 : 16
       const x = d.sx + 8 + wd > w - 6 ? d.sx - 8 - wd : d.sx + 8, y = d.sy - 8
       const box = [x, y - hgt + 4, x + wd, y + 4]

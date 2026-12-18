@@ -23,23 +23,29 @@ assert(systems.every((s, i) => i === 0 || s.r > systems[i - 1].r), 'biggest proj
 assert.deepStrictEqual(['decision', 'problem', 'file', 'concept', 'tool', 'preference', 'person', 'project'].map(groupOf),
   ['decisions', 'problems', 'files', 'tools', 'tools', 'people', 'people', 'projects'])
 
-// A solar system: every memory placed; a concept linked to a decision is its moon; files in one belt.
-const n = (name, kind, deg = 1) => ({ name, kind, deg })
-const dec = n('Linked layer', 'decision', 5), prob = n('Sit crash', 'problem', 3), sub = n('newmods', 'project', 4)
-const moon = n('Zone Kit', 'concept'), lonely = n('Stray idea', 'concept')
-const files = [n('a.py', 'file'), n('b.py', 'file')], pref = n('Short replies', 'preference')
-const members = [dec, prob, sub, moon, lonely, ...files, pref]
-const links = new Map([[moon, new Set([dec])], [dec, new Set([moon])]])
-const sys = { name: 'Campfires', members, sunR: 0.3 }
+// A solar system, uncluttered: the most linked memory is a planet with its links as moons; the rest bundled by kind;
+// only files and strays in the belt.
+const n = (name, kind) => ({ name, kind, deg: 0 })
+const hub = n('Book of Dragons', 'mod'), sub = n('newmods', 'project')
+const moons = [n('Dragon perks', 'decision'), n('Savage dragons', 'decision'), n('Steering', 'problem')]
+const others = [n('d1', 'decision'), n('d2', 'decision'), n('d3', 'decision')]
+const files = [n('a.py', 'file'), n('b.py', 'file')]
+const members = [hub, sub, ...moons, ...others, ...files]
+const links = new Map()
+const link = (a, b) => { for (const [x, y] of [[a, b], [b, a]]) { if (!links.has(x)) links.set(x, new Set()); links.get(x).add(y); x.deg++ } }
+for (const m of moons) link(hub, m)
+const sys = { name: 'Minecraft', members, sunR: 0.3 }
 placeSystem(sys, links)
-assert.strictEqual(moon.host, dec, 'a concept linked to a decision orbits it as a moon')
-assert(dec.moons.includes(moon))
-assert.strictEqual(lonely.host, undefined, 'a concept linked to no planet is a small body of its own')
-assert(members.every(m => m.host || Number.isFinite(m.orbit)), 'every memory placed')
-assert.strictEqual(sub.look, 'ringed')
-assert(files.every(f => f.look === 'asteroid' && Math.abs(f.orbit - files[0].orbit) < 0.4), 'files in one belt')
-assert(pref.orbit > files[0].orbit && pref.orbit > dec.orbit, 'preferences far out')
-assert(sys.reach > pref.orbit, 'the view fits the whole system')
+const planetNames = sys.planets.map(p => p.name)
+assert(planetNames.includes('Book of Dragons') && planetNames.includes('newmods'), 'a topic and a project inside it are planets')
+assert.deepStrictEqual(hub.moons.map(m => m.name).sort(), moons.map(m => m.name).sort(), 'its links are its moons')
+assert(moons.every(m => m.host === hub))
+const bundle = sys.planets.find(p => p.virtual)
+assert.strictEqual(bundle.name, 'Other decisions', 'unlinked memories are bundled by kind')
+assert.deepStrictEqual(bundle.moons.map(m => m.name), ['d1', 'd2', 'd3'])
+assert(files.every(f => f.belt), 'files float in the belt')
+assert(sys.planets.every((p, i) => i === 0 || p.orbit > sys.planets[i - 1].orbit), 'each planet its own orbit')
+assert(sys.reach > Math.max(...sys.planets.map(p => p.orbit)), 'the view fits the whole system')
 
 const view = { yaw: 0, pitch: 0, dist: 14, scale: 80, cx: 100, cy: 50, px: 7, py: -3 }
 const s = project({ x: 0, y: 0, z: 0 }, view)
