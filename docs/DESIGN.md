@@ -199,15 +199,17 @@ until set), after a capture that saved facts and at the end of session start. Cl
   A note of theirs named like a generated one makes that `[[link]]` ambiguous in Obsidian.
 - Once the folder has `.obsidian/` (Obsidian opened it): `graph.json` gets a color group per kind (`[kind:decision]`,
   the map's colors), the person's own groups kept after ours; and the **graphcraft brain** plugin
-  (`obsidian/graphcraft-brain/`, plain JS, no build, no network) is copied to `.obsidian/plugins/`. Only changed files
+  (`obsidian/graphcraft-brain/`, plain JS, no build, no network) is copied to `.obsidian/plugins/` with a `data.json` of the colors. Only changed files
   are written. Obsidian asks the person to enable it; nothing turns it on for them.
-- The brain: a procedural point cloud (two folded hemispheres, cerebellum, stem; sulci are bands where points are
-  dropped), drawn on a 2D canvas with a perspective projection. Notes, `kind`, `project` and links come from
-  Obsidian's metadata cache, so it matches the vault and follows it on change. Each project gets an anchor on the outer
-  cortex (farthest-point picking, largest project first) and its memories the nearest free points. Links of memories
-  with more than 40 are drawn only when pointed at.
-- Black and white: brightness is the only colour (the kind is in each label). A project list on the left picks a
-  project: the brain turns to its region's middle, its memories and links light, the rest dim.
+- The black hole (the plugin keeps its id, `graphcraft-brain`): a flat accretion disk of particles hotter and denser
+  inward, turning at Kepler speed (r^-1.5), around a black hole with a glowing edge. The disk's far half is also drawn
+  arched over the top of the hole (and faintly under it), a drawn stand-in for lensing, strongest edge-on. Drawn on a
+  2D canvas with a perspective projection; quiet links are drawn before the hole so it covers them.
+- Notes, `kind`, `project` and links come from Obsidian's metadata cache, so it follows the vault on change. Each
+  project is a ring (biggest nearest the hole), its memories spread round it in their kind's color (`data.json`, the
+  map's colors) and orbit with the disk, held still while one is pointed at or found. Links of memories with more than
+  40 are drawn only when pointed at. The project list on the left tilts to a picked project's ring, outlines it, and
+  dims the rest; search turns a memory round to the near side.
 
 ### 10. Graph compact (`graph/resume.py`, setting `graphCompact`)
 Replaces auto-compact with a handoff at a turn boundary. In the hook, module variables (they survive `/clear`):

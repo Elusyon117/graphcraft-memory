@@ -151,13 +151,15 @@ start, notes you wrote or changed are read like project docs (a `graphcraft:` he
 model, 5 a session start). Their facts belong to no project, and deleting a note takes its facts back out. `/graph-vault now` writes it now,
 `/graph-vault off` stops (the notes stay).
 
-**The memory brain.** graphcraft also puts a small Obsidian plugin in the vault, **graphcraft brain**: your memories
-as a turning 3D brain of white points on black. Each project is a region of it and each memory a lit point; pointing
-at one lights its links and names its neighbours. The project list on the left turns the brain to a project's region
-and lights it (click again to let go). Click a memory to open its note, drag to turn, scroll to zoom, and type in
-**Find a memory** to turn the brain to one. Your own notes get a region too. Obsidian asks once before running
-a plugin it did not install: **Settings → Community plugins → Turn on community plugins**, then enable **graphcraft
-brain**, and open it with the brain button on the left. Obsidian's own graph view is colored by kind as well.
+**The memory black hole.** graphcraft also puts a small Obsidian plugin in the vault, **graphcraft brain**: your
+memories as a black hole with a glowing accretion disk, the far side of the disk bending over the top of the hole.
+Each project is a ring of the disk, biggest nearest the hole, and each memory a point in its kind's color, orbiting
+with it; pointing at one holds the orbits still, lights its links and names its neighbours. The project list on the
+left tilts the view to a project's ring and lights it (click again to let go). Click a memory to open its note, drag
+to tilt, scroll to zoom, and type in **Find a memory** to bring one round to the front. Your own notes get a ring too.
+Obsidian asks once before running a plugin it did not install: **Settings → Community plugins → Turn on community
+plugins**, then enable **graphcraft brain**, and open it with the orbit button on the left or **Ctrl+P → Open memory
+black hole**. Obsidian's own graph view is colored by kind as well.
 
 ## The Memory pane
 
@@ -266,7 +268,7 @@ the campfire" brings them back. To make your own mod a feeder, see [docs/DESIGN.
 ```bash
 py -3 -I tests/test_graph.py            # each tests/test_*.py runs on its own
 claude plugin test .                    # the hook tests
-node tests/test_brain.js                # the memory brain's geometry
+node tests/test_brain.js                # the memory black hole's geometry
 claude --plugin-dir .                   # a session with the mod loaded from this folder
 py -3 -I docs/images/make_images.py     # remake the README pictures (headless Edge or Chrome)
 ```

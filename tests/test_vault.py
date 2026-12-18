@@ -97,7 +97,8 @@ class VaultTest(unittest.TestCase):
         self.assertEqual(graph["colorGroups"][-1]["query"], "tag:#mine")  # the person's own group stays
         self.assertTrue(graph["showTags"])
         plugin = conf / "plugins" / "graphcraft-brain"
-        self.assertEqual(sorted(p.name for p in plugin.iterdir()), ["main.js", "manifest.json", "styles.css"])
+        self.assertEqual(sorted(p.name for p in plugin.iterdir()), ["data.json", "main.js", "manifest.json", "styles.css"])
+        self.assertEqual(json.loads((plugin / "data.json").read_text(encoding="utf-8"))["colors"]["decision"], "#7F77DD")
         again = vault.run()
         self.assertFalse(again["colors"] or again["brain"])  # unchanged: nothing rewritten
 
