@@ -206,7 +206,7 @@ Replaces auto-compact with a handoff at a turn boundary. In the hook, module var
 - **Handoff:** capture's job queued and drained (facts first, so the fresh session recalls them); a job file with the
   text turns and the files edited goes to `resume.py prepare` (first request + newest 120k characters), one call to the
   extraction model, `resume.py save` assembles `<data>/resume/<session>.md` (the model's sections, else the last
-  request quoted; edited files; `git status`); then `/clear`, and at `classic.SessionStart` source `clear` a seed
+  request quoted; Claude's last reply word for word, 3,000 characters at most; edited files; `git status`); then `/clear`, and at `classic.SessionStart` source `clear` a seed
   prompt `[graph compact] ... Read the resume note at <path>`. Recall adds the project brief to it as to any first
   message.
 - **Guards:** once per session (`compacted:<session>` in the store); at most 2 in a row without a message of the

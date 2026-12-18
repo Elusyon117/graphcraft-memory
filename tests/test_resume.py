@@ -21,6 +21,7 @@ class ResumeTest(unittest.TestCase):
         msgs = [{"role": "user", "text": "build graph compact"}]
         msgs += [{"role": "assistant" if i % 2 else "user", "text": f"turn {i} " + "x" * 2000} for i in range(200)]
         msgs.append({"role": "user", "text": "now add the tests"})
+        msgs += [{"role": "assistant", "text": "Summary one.\nSummary two."}, {"role": "assistant", "text": "Done."}]
         self.job.write_text(json.dumps({"sessionId": "abcdef123456", "project": str(base), "tokens": 451000,
                                         "messages": msgs, "edited": ["C:/repo/b.py", "C:/repo/a.py", "C:/repo/a.py"]}),
                             encoding="utf-8")
@@ -47,6 +48,9 @@ class ResumeTest(unittest.TestCase):
         self.assertIn("## Next step", note)
         self.assertEqual(note.count("C:/repo/a.py"), 1)  # each edited file once, sorted
         self.assertLess(note.index("a.py"), note.index("b.py"))
+        self.assertIn("## Claude's last reply", note)
+        self.assertIn("> Summary one.\n> Summary two.\n> \n> Done.", note)  # both parts of the last reply, as quoted
+        self.assertNotIn("turn 199", note.split("## Claude's last reply")[1])
         reply.write_text("", encoding="utf-8")  # the model failed: the last request still comes through
         note = Path(resume.save(str(self.job), str(reply))["path"]).read_text(encoding="utf-8")
         self.assertIn("> now add the tests", note)

@@ -126,7 +126,8 @@ Auto-compact summarizes a long session in place, and it can strike in the middle
 on, once the context passes its limit (450k by default) graphcraft waits until Claude's reply has ended, then:
 1. saves the conversation to memory as facts, as capture always does;
 2. has the small model write a short **resume note**: your last request and whether it is done, where the work
-   stands, the next step, and open questions, plus the files edited and `git status` from code;
+   stands, the next step, and open questions, plus Claude's last reply word for word, the files edited and
+   `git status` from code;
 3. clears the chat and starts the fresh session with one line pointing at the note.
 
 The note holds only where you were: decisions and their reasons are in memory and come back through recall. If one
