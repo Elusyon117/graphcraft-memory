@@ -756,12 +756,15 @@ export const register: Register = (on, options) => {
         'decisions and their reasons, problems and their fixes, preferences, tools). Facts linked to each prompt ' +
         'already arrive as context; call this to dig further: something the user refers to from before, a name ' +
         'that context did not cover, or more links around one thing. Returns "source --[predicate]--> target" ' +
-        'lines with where each came from, and short descriptions.',
+        'lines with where each came from, and short descriptions. With impact: true and a file name as the query, ' +
+        'what a change to that file would hit instead: the files that import it (directly or through others) and ' +
+        'the decisions and problems linked to them; call it before changing what a file exports.',
       inputSchema: {
         type: 'object',
         properties: {
           query: { type: 'string', description: 'Names or words to look for, e.g. "post-process swap crash"' },
           hops: { type: 'integer', minimum: 1, maximum: 3, description: 'How many links out to walk (default 2)' },
+          impact: { type: 'boolean', description: 'The query is a file (graph/store.py or store.py): list what uses it' },
         },
         required: ['query'],
         additionalProperties: false,
@@ -842,11 +845,11 @@ export const register: Register = (on, options) => {
   })
 
   on('tool.call', { tool: SEARCH_TOOL }, async ($, e) => {
-    const input = e as unknown as { query?: unknown; hops?: unknown } // an MCP tool's arguments sit on e itself
+    const input = e as unknown as { query?: unknown; hops?: unknown; impact?: unknown } // an MCP tool's arguments sit on e itself
     const query = typeof input.query === 'string' ? input.query.trim().slice(0, MAX_PROMPT_CHARS) : ''
     if (!query) return { result: 'Give a query: the names or words to look for.' }
     const hops = typeof input.hops === 'number' ? String(Math.round(input.hops)) : '2'
-    const out = await runPy($, 'tools.py', ['search', '--cwd', await $.session.cwd(), '--hops', hops, '--', query], CAPTURE_TIMEOUT_MS)
+    const out = await runPy($, 'tools.py', ['search', '--cwd', await $.session.cwd(), '--hops', hops, ...(input.impact === true ? ['--impact'] : []), '--', query], CAPTURE_TIMEOUT_MS)
     if (!out) return { result: 'Memory could not be searched (is Python 3 installed?).' }
     return { result: String(out.text ?? out.error ?? 'No answer from memory.') }
   }).catch(() => ({ result: 'Memory could not be searched just now.' }))

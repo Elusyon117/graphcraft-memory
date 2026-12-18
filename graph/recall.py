@@ -32,6 +32,7 @@ from contextlib import closing
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import impact  # noqa: E402
 import store  # noqa: E402
 import terms  # noqa: E402
 
@@ -367,6 +368,14 @@ def recall(prompt: str, cwd: str = "", hops: int | None = None, db=None, max_fac
             new_keys.append("n:" + eid)
             size += len(name) + len(desc) + 4
 
+    # A named file that other files use: one line on what a change to it would hit (graph/impact.py), once a session.
+    uses = []
+    for eid in named[:3]:
+        if _type(db, eid) == "FILE" and "i:" + eid not in sent:
+            ln = impact.line(db, eid)
+            if ln:
+                uses.append(ln)
+                new_keys.append("i:" + eid)
     ms = (time.perf_counter() - t0) * 1000
     if not kept:
         empty["ms"] = ms
@@ -375,7 +384,8 @@ def recall(prompt: str, cwd: str = "", hops: int | None = None, db=None, max_fac
         _save_sent(session, sent | set(new_keys))
     tail = f"\n({again} more linked facts were given earlier in this session and still apply.)" if again else ""
     if lines:
-        context = HEADER + "\n" + "\n".join(lines) + ("\nwhere:\n" + "\n".join(notes) if notes else "") + tail
+        context = (HEADER + "\n" + "\n".join(lines) + ("\nwhere:\n" + "\n".join(notes) if notes else "")
+                   + ("\n" + "\n".join(uses) if uses else "") + tail)
     else:
         context = f"graphcraft-memory: the {again} facts linked to this message were given earlier in this session and still apply."
 

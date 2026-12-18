@@ -39,6 +39,8 @@ JS_IMPORT = re.compile(r"""(?:from|import)\s*\(?\s*['"](\.{1,2}/[^'"]+)['"]""")
 PY_DEF = re.compile(r"^(?:async\s+)?(?:def|class)\s+([A-Za-z]\w*)", re.M)
 PY_IMPORT = re.compile(r"^(?:from\s+(\w+)\s+import|import\s+(\w+))", re.M)
 JS_TRY = ("", ".ts", ".tsx", ".js", ".jsx", ".mjs", "/index.ts", "/index.tsx", "/index.js")
+# Bump when an outline gains something (2: every import inside the repo, for impact.py): each file is read once more.
+OUTLINE_VERSION = 2
 
 
 def worked_dir() -> Path:
@@ -139,6 +141,14 @@ def _rel(path: Path, root: Path) -> str:
     return path.relative_to(root).as_posix()
 
 
+def _inside(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
 def chosen(files: dict) -> dict:
     """{repo root: [paths]} worth learning: code files in repos where the session edited something, edits first."""
     by_repo: dict = {}
@@ -175,11 +185,12 @@ def learn_session(db, files: dict, st: dict, vocab: dict) -> dict:
             except OSError:
                 continue
             ref, h = docs._ref(p), hashlib.sha1(text.encode("utf-8")).hexdigest()
-            if st.get(ref, {}).get("hash") == h:
+            if st.get(ref, {}).get("hash") == h and st[ref].get("v") == OUTLINE_VERSION:
                 continue
             name = rels[p]
-            # Imported files named as nodes too (no description, so a stored one stays): the edge needs both ends.
-            deps = list(dict.fromkeys(rels[d] for d in imports(p, text) if d in rels and d != p))
+            # Every file it imports inside the repo, worked or not (impact.py walks these back), named as nodes too
+            # (no description, so a stored one stays): the edge needs both ends.
+            deps = list(dict.fromkeys(_rel(d, root) for d in imports(p, text) if d != p and _inside(d, root)))
             batch = {
                 "nodes": [{"name": name, "type": "FILE", "description": outline(p, text)}, {"name": root.name, "type": "PROJECT"}]
                 + [{"name": d, "type": "FILE"} for d in deps],
@@ -188,7 +199,7 @@ def learn_session(db, files: dict, st: dict, vocab: dict) -> dict:
                 "aliases": [{"entity": name, "alias": p.name}] if p.name != name else [],
             }
             rep = docs.load_snapshot(db, ref, project, f"{name} (code)", batch, vocab)
-            st[ref] = {"hash": h, "at": time.time(), "project": project}
+            st[ref] = {"hash": h, "at": time.time(), "project": project, "v": OUTLINE_VERSION}
             report["files"] += 1
             report["facts"] += rep["facts"]
             report["retired"] += rep["retired"]
@@ -198,12 +209,14 @@ def learn_session(db, files: dict, st: dict, vocab: dict) -> dict:
 def learn() -> dict:
     lists = sorted(worked_dir().glob("*.json")) if worked_dir().exists() else []
     out = {"sessions": 0, "files": 0, "facts": 0, "retired": 0}
-    if not lists:
-        return out
     try:
         st = json.loads(_state_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         st = {}
+    # Outlines from an older version are read again, as if a session had edited them (still there, still code).
+    stale = {path: "edit" for path, rec in st.items() if rec.get("v") != OUTLINE_VERSION and Path(path).is_file()}
+    if not lists and not stale:
+        return out
     vocab = capture.learnable_vocabulary()
     with closing(store.connect()) as db:
         for f in lists:
@@ -218,6 +231,10 @@ def learn() -> dict:
             except (OSError, ValueError) as e:
                 out.setdefault("problems", []).append(f"{f.name}: {e}")
             f.unlink(missing_ok=True)
+        for i in range(0, len(stale), MAX_FILES):
+            rep = learn_session(db, dict(list(stale.items())[i:i + MAX_FILES]), st, vocab)
+            for k in ("files", "facts", "retired"):
+                out[k] += rep[k]
     _state_file().parent.mkdir(parents=True, exist_ok=True)
     _state_file().write_text(json.dumps(st), encoding="utf-8")
     return out

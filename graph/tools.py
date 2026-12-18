@@ -2,6 +2,7 @@ r"""The memory tools Claude can call: memory_search and memory_remember. No mode
 
     py -I tools.py vocab                                      the types and predicates in force, for the tool text
     py -I tools.py search QUERY [--cwd DIR] [--hops 2]        facts linked to QUERY, more than the prompt hook gives
+    py -I tools.py search FILE --impact                       what would a change to FILE hit (graph/impact.py)
     py -I tools.py remember FILE --session ID [--project DIR] add a {nodes, edges, retire} batch Claude wrote
 
 search: the prompt hook's seeding first (names and aliases in QUERY); when that finds nothing, the word index's best
@@ -20,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import capture  # noqa: E402
+import impact  # noqa: E402
 import recall  # noqa: E402
 import store  # noqa: E402
 import terms  # noqa: E402
@@ -94,6 +96,7 @@ def main(argv=None) -> int:
     s.add_argument("query")
     s.add_argument("--cwd", default="")
     s.add_argument("--hops", type=int, default=2)
+    s.add_argument("--impact", action="store_true")
     r = sub.add_parser("remember")
     r.add_argument("file")
     r.add_argument("--session", required=True)
@@ -104,8 +107,14 @@ def main(argv=None) -> int:
     try:
         if args.cmd == "vocab":
             out = vocab()
-        elif args.cmd == "search":
-            out = search(args.query, args.cwd, args.hops)
+        elif args.cmd == "search" and args.impact:
+            db = store.connect(create=False)
+            if db is None:
+                out = {"text": "Memory is empty."}
+            else:
+                with closing(db):
+                    found = impact.impact(db, args.query.strip())
+                out = {"text": found.get("text") or f"{found['error']}. Name the file as memory knows it, e.g. graph/store.py."}
         else:
             out = remember(args.file, args.session, args.project)
     except Exception as e:  # one JSON answer either way, so the mod can hand Claude the reason

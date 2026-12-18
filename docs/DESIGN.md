@@ -144,7 +144,8 @@ So a later session knows which file holds what without re-reading the code to fi
 - **Outline**, read by code: the opening comment's first sentence (140 characters) and the exported names (JS/TS
   `export`, Python top-level `def`/`class` without `_`), 240 characters in all, secrets redacted. The node is the
   repo-relative path (so two `model.ts` stay apart) with the file name as an alias; it is `part_of` the repo's
-  PROJECT and `depends_on` the other worked files it imports by a relative path.
+  PROJECT and `depends_on` every file inside the repo it imports by a relative path, worked or not
+  (`OUTLINE_VERSION` in files.py: raising it reads every known outline once more).
 - A snapshot under origin `file:<path>`, like a doc: an unchanged file (content hash, `<data>/files.json`) is not
   read again; a changed one replaces its description and retires the links it no longer has.
 - Not seen: files read through Bash (`cat`, `grep`), and what the session learned about a file beyond its outline
@@ -166,6 +167,14 @@ by code, every FILE node in a live fact is looked for:
   several files match, or it was only named in a conversation and may live anywhere, like `~/.claude/settings.json`).
 - A file found only under another project than the one its facts name is filed there: a `part_of` link to that
   project (origin kind `locate`), and its `part_of` links to the wrong project retired. The map puts it in that band.
+
+### 8. What would a change hit (`graph/impact.py`)
+By code, no model: `depends_on` links walked backwards (A depends_on B: changing B can break A), 3 steps at most,
+leaving out gone files; then the decisions, problems and crashes linked to the file or to any file that uses it.
+- A short name joins the one full path that ends with it; when several do (three `model.ts`), each gets its own answer.
+- `memory_search` with `impact`: the full list. Recall: one line when a message names a file others use, once a
+  session per file. The map: picking a file lights the files that use it in orange, and its panel lists them.
+- It knows only imports of files sessions worked in (section 6), not files it never read.
 
 ## Settings (the user's tuning)
 

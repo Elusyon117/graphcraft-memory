@@ -143,6 +143,10 @@ At each session start memory also checks where every remembered file is: a moved
 one's outline is retired (and comes back if the file does), and a file filed under the wrong project moves to the
 right one. A file it cannot find for sure is left alone.
 
+Before changing a file, memory can say what the change would hit: the files that import it (directly or
+through others) and the decisions and problems linked to them. Ask `memory_search` with impact, name the file in a
+message, or pick it on the map (the files that use it turn orange).
+
 Clawd sits left of the title and changes with what you are doing: asleep in a nightcap before your first message, chilling
 with headphones and coffee, thinking with a memory bubble when recall finds something, a detective while you search,
 reading on Review, lifting weights on Problems, an explorer on Projects, a chef on Duplicates, and launching a rocket
