@@ -18,3 +18,7 @@
 .gcb-project-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gcb-project-count { color: #888; }
 .gcb-project.is-on .gcb-project-count { color: #555; }
+.gcb-pause { position: absolute; top: 14px; right: 14px; background: #000; color: #fff; border: 1px solid #555;
+  border-radius: 2px; box-shadow: none; height: auto; padding: 6px 12px; cursor: pointer;
+  font: 11px/1.4 var(--font-monospace); letter-spacing: .05em; text-transform: uppercase; }
+.gcb-pause:hover { border-color: #fff; background: #000; }

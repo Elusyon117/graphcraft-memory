@@ -1,7 +1,7 @@
 {
   "id": "graphcraft-brain",
   "name": "graphcraft brain",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "minAppVersion": "1.4.0",
   "description": "Your graphcraft-memory as a black hole: each project a ring of its accretion disk, each memory an orbiting point in its kind's colour, links as lines. Click one to open its note.",
   "author": "graphcraft-memory",

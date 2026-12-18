@@ -154,7 +154,9 @@ model, 5 a session start). Their facts belong to no project, and deleting a note
 **The memory black hole.** graphcraft also puts a small Obsidian plugin in the vault, **graphcraft brain**: your
 memories as a black hole with a glowing accretion disk, the far side of the disk bending over the top of the hole.
 Each project is a ring of the disk, biggest nearest the hole, and each memory a point in its kind's color, orbiting
-with it; pointing at one holds the orbits still, lights its links and names its neighbours. The project list on the
+with it, round you: the User sits at the center of the hole. Pointing at a memory holds the orbits still, lights its
+links and names its neighbours; **Pause** at top right stops the spinning until you press **Spin** (remembered per
+vault). The project list on the
 left tilts the view to a project's ring and lights it (click again to let go). Click a memory to open its note, drag
 to tilt, scroll to zoom, and type in **Find a memory** to bring one round to the front. Your own notes get a ring too.
 Obsidian asks once before running a plugin it did not install: **Settings → Community plugins → Turn on community

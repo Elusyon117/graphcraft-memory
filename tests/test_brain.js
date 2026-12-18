@@ -18,10 +18,13 @@ assert(disk.filter(p => p.r < 1).length > disk.filter(p => p.r > 1.5).length, 'd
 const nodes = []
 for (const [proj, count] of [['big', 300], ['mid', 60], ['small', 5]])
   for (let i = 0; i < count; i++) nodes.push({ project: proj })
+const user = { project: 'big', center: true }
+nodes.push(user)
 const rings = place(nodes)
 assert(nodes.every(n => Number.isFinite(n.r) && Number.isFinite(n.a) && Number.isFinite(n.y)), 'every memory placed')
 assert.deepStrictEqual([...rings.keys()], ['big', 'mid', 'small'], 'biggest project nearest the hole')
-const band = proj => nodes.filter(n => n.project === proj).map(n => n.r)
+assert.deepStrictEqual([user.r, user.y], [0, 0], 'the User at the centre of the hole, in no ring')
+const band = proj => nodes.filter(n => n.project === proj && !n.center).map(n => n.r)
 assert(Math.max(...band('big')) < Math.min(...band('mid')), 'each project its own ring, apart from the next')
 
 const view = { yaw: 0, pitch: 0, dist: 6, scale: 200, cx: 100, cy: 50 }

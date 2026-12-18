@@ -46,6 +46,7 @@ function heat(t, a) {
 function place(nodes) {
   const groups = new Map()
   for (const n of nodes) {
+    if (n.center) { n.r = 0; n.a = 0; n.y = 0; continue } // the User: the centre of the hole, not a ring
     if (!groups.has(n.project)) groups.set(n.project, [])
     groups.get(n.project).push(n)
   }
@@ -105,6 +106,14 @@ class BrainView extends ItemView {
     this.search = root.createEl('input', { cls: 'gcb-search', attr: { type: 'search', placeholder: 'Find a memory' } })
     this.info = root.createDiv({ cls: 'gcb-info' })
     this.list = root.createDiv({ cls: 'gcb-projects' })
+    this.paused = this.app.loadLocalStorage('graphcraft-brain-paused') === 'yes'
+    this.pauseBtn = root.createEl('button', { cls: 'gcb-pause' })
+    this.showPause()
+    this.registerDomEvent(this.pauseBtn, 'click', () => {
+      this.paused = !this.paused
+      this.app.saveLocalStorage('graphcraft-brain-paused', this.paused ? 'yes' : null) // remembered per vault
+      this.showPause()
+    })
     this.disk = diskCloud(DISK)
     this.rebuild()
     this.registerEvent(this.app.metadataCache.on('resolved', () => this.rebuildSoon()))
@@ -116,6 +125,11 @@ class BrainView extends ItemView {
       if (this.canvas.isShown()) this.draw(dt)
     }
     this.raf = requestAnimationFrame(tick)
+  }
+
+  showPause() {
+    this.pauseBtn.setText(this.paused ? '▶ Spin' : '❚❚ Pause')
+    this.pauseBtn.setAttr('aria-label', this.paused ? 'Start the orbits again' : 'Stop the orbits')
   }
 
   async onClose() { cancelAnimationFrame(this.raf); clearTimeout(this.pending) }
@@ -137,6 +151,7 @@ class BrainView extends ItemView {
         path: f.path, name: f.basename, kind, deg: 0,
         project: fm.generated ? String(fm.project || 'Shared') : 'Your notes',
         color: colors[kind] || (fm.generated ? FALLBACK : '#e8e8ea'),
+        center: !!fm.generated && kind === 'person' && f.basename === 'User', // everything turns round the User
       })
     }
     const links = []
@@ -149,6 +164,7 @@ class BrainView extends ItemView {
       }
     }
     this.nodes = [...byPath.values()]
+    this.center = this.nodes.find(n => n.center) || null
     this.links = links
     this.rings = place(this.nodes)
     this.neighbours = new Map(this.nodes.map(n => [n, new Set()]))
@@ -160,7 +176,7 @@ class BrainView extends ItemView {
   /** The projects on the left, biggest first: click one to tilt to its ring and light it; again to let go. */
   drawList() {
     const counts = new Map()
-    for (const n of this.nodes) counts.set(n.project, (counts.get(n.project) || 0) + 1)
+    for (const n of this.nodes) if (!n.center) counts.set(n.project, (counts.get(n.project) || 0) + 1)
     if (this.picked && !counts.has(this.picked)) this.picked = null
     this.list.empty()
     this.list.createDiv({ cls: 'gcb-projects-head', text: 'Projects' })
@@ -250,9 +266,11 @@ class BrainView extends ItemView {
     }
 
     // Orbits: the disk always turns; the memories hold still while one is pointed at or found, so it can be clicked.
-    for (const p of this.disk) p.a += omega(p.r) * dt
     const lit = this.hover || this.found
-    if (!lit) for (const n of this.nodes) n.a += omega(n.r) * dt
+    if (!this.paused) {
+      for (const p of this.disk) p.a += omega(p.r) * dt
+      if (!lit) for (const n of this.nodes) if (!n.center) n.a += omega(n.r) * dt
+    }
 
     const holeR = HOLE * v.scale, ring = holeR * 1.08
     const lens = Math.max(0, Math.cos(v.pitch)) // light bent over the top shows most edge-on
@@ -321,16 +339,27 @@ class BrainView extends ItemView {
 
     lines(true)
     for (const n of this.nodes) { // memories: a lit square in their kind's colour, bigger with more links
-      if (n.hidden) continue
+      if (n.hidden || n.center) continue
       const size = (2.6 + Math.min(n.deg, 12) * 0.25) * n.s.f
       const dim = lit ? n !== lit && !near.has(n) : this.picked && !inPick(n)
       g.fillStyle = hexA(n.color, dim ? 0.15 : n.s.side > 0 ? 1 : 0.7)
       g.fillRect(n.s.sx - size / 2, n.s.sy - size / 2, size, size)
       if (n === lit) { g.strokeStyle = '#ffffff'; g.strokeRect(n.s.sx - size, n.s.sy - size, size * 2, size * 2) }
     }
+    if (this.center) { // the User, at the heart of it all: a bright point with a halo in the dark
+      const u = this.center, dim = lit && u !== lit && !near.has(u)
+      const halo = g.createRadialGradient(u.s.sx, u.s.sy, 0, u.s.sx, u.s.sy, holeR * 0.45)
+      halo.addColorStop(0, hexA(u.color, dim ? 0.15 : 0.55))
+      halo.addColorStop(1, hexA(u.color, 0))
+      g.fillStyle = halo
+      g.beginPath(); g.arc(u.s.sx, u.s.sy, holeR * 0.45, 0, Math.PI * 2); g.fill()
+      g.fillStyle = dim ? 'rgba(255,255,255,0.3)' : '#ffffff'
+      g.beginPath(); g.arc(u.s.sx, u.s.sy, 4.5, 0, Math.PI * 2); g.fill()
+      if (u === lit) { g.strokeStyle = '#ffffff'; g.beginPath(); g.arc(u.s.sx, u.s.sy, 9, 0, Math.PI * 2); g.stroke() }
+    }
     // Labels: the memory in focus and its neighbours, else the picked project's busiest, else the busiest in front.
-    const tagged = lit ? [lit, ...[...near].sort((a, b) => b.deg - a.deg)] :
-      this.nodes.filter(n => !n.hidden && n.s.side > 0 && (!this.picked || inPick(n))).sort((a, b) => b.deg - a.deg)
+    const tagged = lit ? [lit, ...[...near].sort((a, b) => b.deg - a.deg)] : [this.center].filter(Boolean).concat(
+      this.nodes.filter(n => !n.hidden && !n.center && n.s.side > 0 && (!this.picked || inPick(n))).sort((a, b) => b.deg - a.deg))
     g.font = '10px ' + getComputedStyle(document.body).getPropertyValue('--font-monospace')
     const boxes = []
     for (const n of tagged) {
