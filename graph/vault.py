@@ -117,7 +117,9 @@ def notes(db) -> dict:
     def link(i):
         n = nodes[i]
         shown = re.sub(r"[\[\]|]", "-", n["name"])  # a path keeps its slashes in the shown text
-        return f"[[{n['file']}]]" if n["file"] == shown else f"[[{n['file']}|{shown}]]"
+        # A name ending in an extension ("game.ts") would link to that file, not the note: name the .md outright.
+        target = n["file"] + ".md" if re.search(r"\.\w+$", n["file"]) else n["file"]
+        return f"[[{target}]]" if target == shown else f"[[{target}|{shown}]]"
 
     titles = {}
     def origin(oid, kind, ref):
@@ -146,7 +148,8 @@ def notes(db) -> dict:
         if i in gone:
             head.append("status: gone")
         head.append("---")
-        body = [f"# {n['name']}", ""] + ([n["desc"], ""] if n["desc"] else [])
+        desc = n["desc"].replace("[[", "\\[\\[")  # "[[links]]" said in a description is text, not a link
+        body = [f"# {n['name']}", ""] + ([desc, ""] if desc else [])
         if i in gone:
             body += ["*This file was deleted; its notes are kept as history.*", ""]
         if out_links.get(i):
@@ -187,7 +190,9 @@ def notes(db) -> dict:
             if members:
                 extra += [f"### {KINDS.get(t, t.title())}", *(f"- {link(i)}" for i in members), ""]
         files[page] = (head, body[:2] + extra + body[2:])
-        home.append(f"- [[{Path(page).stem}]]" + (f" ({len(by_project[proj])} notes)"))
+        stem = Path(page).stem
+        home.append(f"- [[{stem}.md|{stem}]]" if re.search(r"\.\w+$", stem) else f"- [[{stem}]]")
+        home[-1] += f" ({len(by_project[proj])} notes)"
     files[f"{ROOT}/Home.md"] = (home, [""])
     return {p: "\n".join(h + b).rstrip() + "\n" for p, (h, b) in files.items()}
 

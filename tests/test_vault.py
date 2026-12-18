@@ -24,7 +24,7 @@ class VaultTest(unittest.TestCase):
         proj = str(base / "Campfires")
         store.upsert(self.db, {
             "nodes": [{"name": "Campfires", "type": "PROJECT"}, {"name": "Linked anim layer", "type": "DECISION",
-                                                                 "description": "Sit animation on its own layer."},
+                                                                 "description": "Sit animation on its own [[layer]]."},
                       {"name": "Sit crash", "type": "PROBLEM"}, {"name": "src/anim.py", "type": "FILE"},
                       {"name": "Zone Kit", "type": "TOOL"}],
             "edges": [{"source": "Campfires", "predicate": "decided", "target": "Linked anim layer"},
@@ -51,11 +51,12 @@ class VaultTest(unittest.TestCase):
         self.assertIn("[[Linked anim layer]]", page)
         note = (root / "Campfires" / "Decisions" / "Linked anim layer.md").read_text(encoding="utf-8")
         self.assertIn("kind: decision", note)
-        self.assertIn("about [[src-anim.py|src/anim.py]]", note)
-        stems = {p.stem.lower() for p in root.rglob("*.md")}
-        for p in root.rglob("*.md"):
-            for target in re.findall(r"\[\[([^\]|]+)", p.read_text(encoding="utf-8")):
-                self.assertIn(target.lower(), stems, f"{p.name} links to a missing note: {target}")
+        self.assertIn("about [[src-anim.py.md|src/anim.py]]", note)  # .md named, or Obsidian links to a .py file
+        names = {p.name.lower() for p in root.rglob("*.md")}
+        for p in root.rglob("*.md"):  # how Obsidian reads a link: a name with an extension is that file
+            for target in re.findall(r"(?<!\\)\[\[([^\]|]+)", p.read_text(encoding="utf-8")):
+                full = target if re.search(r"\.\w+$", target) else target + ".md"
+                self.assertIn(full.lower(), names, f"{p.name} links to a missing note: {target}")
         self.assertEqual(vault.run()["written"], 0)  # nothing changed: nothing rewritten
 
         # A note no longer made is removed; one the person put in the folder is not; nor are their own notes.
