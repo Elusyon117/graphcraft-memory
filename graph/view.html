@@ -249,7 +249,7 @@ function homeBands() {
 }
 
 const rowH = n => mode === 'struct' ? n.cardH + 12 : Math.max(ROW_MIN, 2 * n.r + 16 + 13 * n.lines);
-const shown = n => !off.has(n.type) && (!whyOnly || inWhy().has(n.id));
+const shown = n => !off.has(n.type) && !(n.status === 'gone' && off.has('gone')) && (!whyOnly || inWhy().has(n.id));
 let whyCache = null;
 function inWhy() { if (!whyCache) { whyCache = new Set(); edges.forEach(e => { if (WHY.has(e.p)) { whyCache.add(e.s); whyCache.add(e.t); } }); } return whyCache; }
 
@@ -306,6 +306,10 @@ function drawChips() {
     const n = nodes.filter(x => x.type === t).length; b.append(d, t.toLowerCase().replace(/_/g, ' ') + ' ' + n);
     b.title = 'Show or hide ' + t.toLowerCase();
     b.onclick = () => { off.has(t) ? off.delete(t) : off.add(t); b.classList.toggle('off'); if (mode === 'struct') relayout(); else paint(); }; box.appendChild(b); });
+  const gone = nodes.filter(x => x.status === 'gone').length;  // deleted files: shown faded until hidden here
+  if (gone) { const b = document.createElement('button'); b.className = 'chip' + (off.has('gone') ? ' off' : ''); b.textContent = 'gone files ' + gone;
+    b.title = 'Show or hide files that were deleted';
+    b.onclick = () => { off.has('gone') ? off.delete('gone') : off.add('gone'); b.classList.toggle('off'); if (mode === 'struct') relayout(); else paint(); }; box.appendChild(b); }
 }
 
 function saveFolds() { store.set('folded', JSON.stringify([...folded])); }

@@ -167,6 +167,7 @@ by code, every FILE node in a live fact is looked for:
   several files match, or it was only named in a conversation and may live anywhere, like `~/.claude/settings.json`).
 - A file found only under another project than the one its facts name is filed there: a `part_of` link to that
   project (origin kind `locate`), and its `part_of` links to the wrong project retired. The map puts it in that band.
+- The map fades gone files and strikes them through; its **gone files** chip hides them.
 
 ### 8. What would a change hit (`graph/impact.py`)
 By code, no model: `depends_on` links walked backwards (A depends_on B: changing B can break A), 3 steps at most,

@@ -140,7 +140,7 @@ it (`# Gaming · fix the courier nest`). Five tabs, keys 1 to 5:
   saved as files that no file matches (a ship model, an image set), to re-type as **Asset** or **Concept**.
 
 At each session start memory also checks where every remembered file is: a moved file keeps its new path, a deleted
-one's outline is retired (and comes back if the file does), and a file filed under the wrong project moves to the
+one's outline is retired (and comes back if the file does; on the map it is faded, and the **gone files** chip hides it), and a file filed under the wrong project moves to the
 right one. A file it cannot find for sure is left alone.
 
 Before changing a file, memory can say what the change would hit: the files that import it (directly or
