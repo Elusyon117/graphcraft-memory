@@ -59,7 +59,7 @@ def learned(db) -> dict | None:
 def project_view(db, cwd: str) -> dict:
     seeds = recall.project_seed(db, cwd)
     if not seeds:
-        return {"project": "", "brief": "", "problems": []}
+        return {"project": "", "brief": "", "problems": [], "decisions": []}
     name = db.execute("SELECT name FROM entities WHERE id=?", (next(iter(sorted(seeds))),)).fetchone()[0]
     ids = list(recall.walk(db, seeds, 2))
     marks = ",".join("?" * len(ids))

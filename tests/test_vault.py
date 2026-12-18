@@ -1,0 +1,75 @@
+r"""The Obsidian vault: one note per node, links that resolve, the person's own notes never touched. Run: py -I tests/test_vault.py"""
+import os
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "graph"))
+import store  # noqa: E402
+import vault  # noqa: E402
+
+VOCAB = store.load_vocabulary()
+
+
+class VaultTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        os.environ["GRAPHCRAFT_DB"] = str(base / "data" / "graph.db")
+        self.db = store.connect()
+        proj = str(base / "Campfires")
+        store.upsert(self.db, {
+            "nodes": [{"name": "Campfires", "type": "PROJECT"}, {"name": "Linked anim layer", "type": "DECISION",
+                                                                 "description": "Sit animation on its own layer."},
+                      {"name": "Sit crash", "type": "PROBLEM"}, {"name": "src/anim.py", "type": "FILE"},
+                      {"name": "Zone Kit", "type": "TOOL"}],
+            "edges": [{"source": "Campfires", "predicate": "decided", "target": "Linked anim layer"},
+                      {"source": "Linked anim layer", "predicate": "about", "target": "src/anim.py"},
+                      {"source": "Campfires", "predicate": "blocked_by", "target": "Sit crash"},
+                      {"source": "Campfires", "predicate": "uses", "target": "Zone Kit"}]},
+            store.add_origin(self.db, "session", "s-1", proj), VOCAB)
+        self.db.commit()
+        self.where = base / "vault"
+        self.where.mkdir()
+        (self.where / "My own note.md").write_text("mine", encoding="utf-8")
+
+    def tearDown(self):
+        self.db.close()
+        del os.environ["GRAPHCRAFT_DB"]
+        self.tmp.cleanup()
+
+    def test_notes_links_and_own_notes(self):
+        out = vault.setup(str(self.where))
+        self.assertEqual(out["notes"], 6)  # 5 nodes and Home
+        root = self.where / "graphcraft-memory"
+        page = (root / "Campfires" / "Campfires.md").read_text(encoding="utf-8")
+        self.assertIn("## Open problems\n- [[Sit crash]]", page)
+        self.assertIn("[[Linked anim layer]]", page)
+        note = (root / "Campfires" / "Decisions" / "Linked anim layer.md").read_text(encoding="utf-8")
+        self.assertIn("kind: decision", note)
+        self.assertIn("about [[src-anim.py|src/anim.py]]", note)
+        stems = {p.stem.lower() for p in root.rglob("*.md")}
+        for p in root.rglob("*.md"):
+            for target in re.findall(r"\[\[([^\]|]+)", p.read_text(encoding="utf-8")):
+                self.assertIn(target.lower(), stems, f"{p.name} links to a missing note: {target}")
+        self.assertEqual(vault.run()["written"], 0)  # nothing changed: nothing rewritten
+
+        # A note no longer made is removed; one the person put in the folder is not; nor are their own notes.
+        stale, theirs = root / "Campfires" / "Tools" / "Old.md", root / "Campfires" / "Scratch.md"
+        stale.write_text("---\n" + vault.MARK + "\n---\n", encoding="utf-8")
+        theirs.write_text("my thoughts", encoding="utf-8")
+        self.assertEqual(vault.run()["removed"], 1)
+        self.assertFalse(stale.exists())
+        self.assertTrue(theirs.exists())
+        self.assertEqual((self.where / "My own note.md").read_text(encoding="utf-8"), "mine")
+
+    def test_off_and_names(self):
+        self.assertEqual(vault.run(), {"vault": "off"})
+        self.assertEqual(vault.clean('a/b: "c"?'), "a-b- -c--")
+
+
+if __name__ == "__main__":
+    unittest.main()

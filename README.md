@@ -120,6 +120,19 @@ Getting around: drag to pan, the wheel scrolls (Ctrl+wheel zooms), the corner ov
 work too: arrows, `+`/`-`, `0` to fit, `/` to find, `?` for the list. A link can open a view directly:
 `graph.html#layout=free`, `#tab=time`, `#focus=Tidepool`, `#q=upload`.
 
+## In Obsidian
+
+`/graph-vault <folder>` writes your memory into that folder as Obsidian notes, then again after every session that
+saves facts and at each session start. In Obsidian, **Open folder as vault** and pick the folder. Under
+`graphcraft-memory/` you get a **Home** note linking every project, a page per project (its tag, open problems,
+latest decisions, and everything in it), and one note per memory, filed by kind, with its links as `[[links]]`, so
+backlinks, search and the graph view all work. A synced folder such as `%OneDrive%/graphcraft-vault` lets your other
+PC browse it too.
+
+It is a copy for reading: Claude still recalls from the graph, and the next write overwrites edits to these notes.
+Notes of your own, anywhere else in the vault, are never touched. `/graph-vault now` writes it now,
+`/graph-vault off` stops (the notes stay).
+
 ## The Memory pane
 
 The pane opens beside the chat (`/graph-pane` brings it back after you close it). Memories are a plain list: each row
@@ -188,6 +201,7 @@ Update later with `claude plugin marketplace update elusyon-graphcraft-memory`, 
 | `/graph-memory-undo [session id]` | Take a session's facts back out (default: the last one). |
 | `/graph-rename <session id or last> <name>` | Give a session your own name; later captures keep it. |
 | `/graph-merge [<name> into <name>]` | List nodes likely saved twice under two names, or join one pair; `/graph-merge undo` takes the last join back (also in the pane's Duplicates section). |
+| `/graph-vault <folder>` | Write memory as an Obsidian vault into that folder, kept up to date after each session. `/graph-vault now`, `/graph-vault off`. |
 | `/graph-export` | Save all memory to one file in Downloads. |
 | `/graph-import <file>` | Merge an export on another PC (a copy of the graph is kept first; importing twice changes nothing). |
 | `/graph-sync <folder>` | Keep two PCs in step through a synced folder, e.g. `/graph-sync %OneDrive%/graphcraft-memory-sync` on each PC. Each PC writes only its own file; the other PCs' files are merged at session start. `/graph-sync` syncs now, `/graph-sync off` stops. |

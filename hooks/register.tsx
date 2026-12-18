@@ -20,6 +20,7 @@ import type { Clawd, Dupes, DupePair, Fixing, PaneFact, PaneView, Project, Proje
 //   graph/dupes.py suggests, the person decides, Undo puts it back
 // - /graph-rename (and Rename in the pane): give a session your own name; a later capture never replaces it
 // - /graph-export, /graph-import: carry memory to another PC as one file; import merges (graph/sync.py)
+// - /graph-vault <folder>: write memory as Obsidian notes (graph/vault.py) after each capture and at session start.
 // - /graph-sync <folder>: keep PCs in step through a synced folder (OneDrive); merged at session start, written after
 //   each capture
 // - the Memory pane (/graph-pane): search memory, facts used for the prompt, facts learned last session, open
@@ -275,6 +276,7 @@ async function drain($: Engine, model: string, from = 'earlier conversation'): P
   }
   if (facts > 0) $.ui.toast(`memory: +${plural(facts, 'fact')} from ${from === 'this conversation' ? from : plural(sessions, from)}`)
   if (facts > 0) await syncNow($) // the other PC sees this at its next session start
+  if (facts > 0) await vaultNow($)
 }
 
 /** Merges the other PCs' memory from the sync folder and writes this PC's (graph/sync.py run). Never throws. */
@@ -282,6 +284,21 @@ async function syncNow($: Engine): Promise<Json | undefined> {
   const out = await runPy($, 'sync.py', ['run'], CAPTURE_TIMEOUT_MS)
   for (const p of Array.isArray(out?.problems) ? (out.problems as string[]) : []) $.ui.log(`graphcraft-memory: sync: ${p}`, { to: 'debug' })
   return out
+}
+
+/** Writes memory into the Obsidian vault (graph/vault.py run; off until /graph-vault). Never throws. */
+async function vaultNow($: Engine): Promise<Json | undefined> {
+  const out = await runPy($, 'vault.py', ['run'], CAPTURE_TIMEOUT_MS)
+  if (typeof out?.error === 'string') $.ui.log(`graphcraft-memory: vault: ${out.error}`, { to: 'debug' })
+  return out
+}
+
+function vaultText(out: Json | undefined): string {
+  if (!out) return 'The vault was not written (is Python 3 installed?).'
+  if (typeof out.error === 'string') return `The vault was not written: ${out.error}`
+  if (out.vault === 'off') return 'The Obsidian vault is off. Turn it on with /graph-vault <folder>, e.g. /graph-vault %OneDrive%/graphcraft-vault'
+  return `Memory is in ${slash(String(out.vault))}/graphcraft-memory: ${plural(Number(out.notes), 'note')}, ` +
+    `${Number(out.written)} written, ${Number(out.removed)} removed. In Obsidian: Open folder as vault, then pick ${slash(String(out.vault))}.`
 }
 
 function syncText(out: Json | undefined): string {
@@ -742,6 +759,10 @@ export const register: Register = (on, options) => {
       description: 'graphcraft-memory: sync memory between PCs: /graph-sync <folder> to start, /graph-sync now, /graph-sync off',
     })
     await $.command.register({
+      name: 'graph-vault',
+      description: 'graphcraft-memory: write memory as an Obsidian vault: /graph-vault <folder> to start, /graph-vault now, /graph-vault off',
+    })
+    await $.command.register({
       name: 'graph-rename',
       description: 'graphcraft-memory: name a session: /graph-rename <session id or last> <name>',
     })
@@ -840,6 +861,7 @@ export const register: Register = (on, options) => {
       await update($, dupes, () => null)
       await loadDupes($)
       await loadProjects($)
+      await vaultNow($) // last: after everything this start learned
     })().catch(err => $.ui.log(`graphcraft-memory: session start: ${String(err).slice(0, 200)}`, { to: 'debug' }))
     return started
   })
@@ -1316,6 +1338,13 @@ export const register: Register = (on, options) => {
     if (arg === 'off') return { text: (await runPy($, 'sync.py', ['off'], CAPTURE_TIMEOUT_MS)) ? 'Sync is off. The files in the folder stay.' : 'Could not turn sync off.' }
     if (arg === '' || arg === 'now') return { text: syncText(await syncNow($)) }
     return { text: syncText(await runPy($, 'sync.py', ['setup', arg], CAPTURE_TIMEOUT_MS)) }
+  })
+
+  on('command.run', { command: 'graph-vault' }, async ($, e) => {
+    const arg = pathArg(e.args)
+    if (arg === 'off') return { text: (await runPy($, 'vault.py', ['off'], CAPTURE_TIMEOUT_MS)) ? 'The vault is off. Its notes stay.' : 'Could not turn the vault off.' }
+    if (arg === '' || arg === 'now') return { text: vaultText(await vaultNow($)) }
+    return { text: vaultText(await runPy($, 'vault.py', ['setup', arg], CAPTURE_TIMEOUT_MS)) }
   })
 
   on('command.run', { command: 'graph-export' }, async ($, e) => {

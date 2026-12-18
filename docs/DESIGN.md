@@ -181,6 +181,19 @@ leaving out gone files; then the decisions, problems and crashes linked to the f
   session per file. The map: picking a file lights the files that use it in orange, and its panel lists them.
 - It knows only imports of files sessions worked in (section 6), not files it never read.
 
+### 9. Obsidian vault (`graph/vault.py`)
+One-way, by code: the graph written as notes into the folder `/graph-vault` names (kept in `<data>/vault.json`, off
+until set), after a capture that saved facts and at the end of session start. Claude never reads it back.
+- Under `<vault>/graphcraft-memory/`: `Home.md`; `<project>/<project>.md` (the PROJECT node's note when there is one,
+  with pane.py's open problems and latest decisions, then every note in the project); `<project>/<Kind>/<name>.md`
+  per node with a live fact, filed under the folder most of its facts were said in (`Shared` when none).
+- Front-matter: `generated: graphcraft-memory`, kind, project, first saved, aliases, the project tag, `status: gone`.
+  Body: description, `## Links` and `## Linked from` (predicate, `[[note]]`, source, date), `## Sources`.
+- File names are unique across the vault (` (kind)`, then an id, added on a clash), so a `[[link]]` means one note;
+  a name's `/ : * ? " < > | # ^ [ ]` become `-`, and the real name stays as the link's shown text.
+- Only notes whose text changed are written; generated notes no longer made are removed. Anything without the
+  `generated` mark is never written or removed. About 2.5 s for 750 notes.
+
 ## Settings (the user's tuning)
 
 The mod's settings (`.claude-plugin/plugin.json` `userConfig`) are written by the hook at session start to
