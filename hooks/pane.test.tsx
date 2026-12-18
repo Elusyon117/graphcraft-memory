@@ -681,6 +681,27 @@ test('graph compact waits for the reply to end, saves, writes the resume note, c
   expect(seed?.[1]).toContain('C:/data/resume/sess-1.md')
 })
 
+test('/graph-compact hands off now, under the limit and with the setting off', { options: { capture: false } }, async ($, on) => {
+  const calls: string[][] = []
+  engine(on, calls)
+  on('session.usage', () => ({ value: { context: { tokens: 12000 } } as never }))
+  on('session.messages', () => ({ value: [{ role: 'user', text: 'done for today' }, { role: 'assistant', text: 'ok' }] }))
+  on('model.complete', () => ({ value: { isAnswered: true, text: '## Last request\ndone', usage: {} } as never }))
+  on('command.run', (_, e) => {
+    calls.push(['command', String((e as { command: string }).command)])
+    return { text: '' }
+  })
+  await $.session.start({ cwd: 'C:/mods/Campfires', surface: 'terminal', isInteractive: true })
+  const out = await $.command.run({ command: 'graph-compact', args: '' } as never)
+  expect(out.text).toContain('12k')
+  await new Promise(done => setTimeout(done, 40))
+  expect(calls.some(c => c.join(' ').includes('resume.py save'))).toBe(true)
+  expect(calls.some(c => c[0] === 'command' && c[1] === 'clear')).toBe(true)
+  await $.classic.SessionStart({ source: 'clear', session_id: 'sess-2' } as never)
+  await new Promise(done => setTimeout(done, 20))
+  expect(calls.some(c => c[0] === 'prompt' && (c[1] ?? '').startsWith('[graph compact]'))).toBe(true)
+})
+
 test('graph compact stays off while auto-handoff is loaded, and says so once', {
   options: { capture: false, graphCompact: true, graphCompactAt: 20000 },
 }, async ($, on) => {

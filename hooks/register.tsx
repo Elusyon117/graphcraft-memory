@@ -20,6 +20,7 @@ import type { Clawd, Dupes, DupePair, Fixing, PaneFact, PaneView, Project, Proje
 //   graph/dupes.py suggests, the person decides, Undo puts it back
 // - /graph-rename (and Rename in the pane): give a session your own name; a later capture never replaces it
 // - /graph-export, /graph-import: carry memory to another PC as one file; import merges (graph/sync.py)
+// - /graph-compact: graph compact by hand (save, resume note, clear, continue fresh), at any size.
 // - /graph-vault <folder>: write memory as Obsidian notes (graph/vault.py) after each capture and at session start.
 // - /graph-sync <folder>: keep PCs in step through a synced folder (OneDrive); merged at session start, written after
 //   each capture
@@ -882,6 +883,10 @@ export const register: Register = (on, options) => {
       description: 'graphcraft-memory: sync memory between PCs: /graph-sync <folder> to start, /graph-sync now, /graph-sync off',
     })
     await $.command.register({
+      name: 'graph-compact',
+      description: 'graphcraft-memory: hand off now: save this session to memory, write a resume note, clear, and continue fresh',
+    })
+    await $.command.register({
       name: 'graph-vault',
       description: 'graphcraft-memory: write memory as an Obsidian vault: /graph-vault <folder> to start, /graph-vault now, /graph-vault off',
     })
@@ -1493,6 +1498,15 @@ export const register: Register = (on, options) => {
     if (arg === 'off') return { text: (await runPy($, 'sync.py', ['off'], CAPTURE_TIMEOUT_MS)) ? 'Sync is off. The files in the folder stay.' : 'Could not turn sync off.' }
     if (arg === '' || arg === 'now') return { text: syncText(await syncNow($)) }
     return { text: syncText(await runPy($, 'sync.py', ['setup', arg], CAPTURE_TIMEOUT_MS)) }
+  })
+
+  // Graph compact by hand, whatever the limit and the setting: the same handoff, started now.
+  on('command.run', { command: 'graph-compact' }, async $ => {
+    if (compacting || compactPending) return { text: 'Graph compact is already handing off.' }
+    const sid = await $.session.id()
+    const tokens = (await $.session.usage()).context.tokens ?? 0
+    void graphCompact($, sid, tokens, editedIn(sid))
+    return { text: `Graph compact: saving this session (${kTokens(tokens)}) to memory and writing a resume note; the chat then clears and a fresh session carries on from it.` }
   })
 
   on('command.run', { command: 'graph-vault' }, async ($, e) => {

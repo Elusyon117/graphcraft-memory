@@ -133,7 +133,7 @@ on, once the context passes its limit (450k by default) graphcraft waits until C
 The note holds only where you were: decisions and their reasons are in memory and come back through recall. If one
 reply runs all the way to the engine's own auto-compact, graph compact takes its place there and stops the reply. It
 hands off at most twice in a row without a message from you, and a fresh session hands off no sooner than 40k past
-its own starting size. Notes are kept in `~/.claude/graphcraft-memory/resume/`. It stays off while the auto-handoff
+its own starting size. Notes are kept in `~/.claude/graphcraft-memory/resume/`. `/graph-compact` starts it by hand, whenever you want a fresh session. It stays off while the auto-handoff
 mod is loaded, which does the same job.
 
 ## In Obsidian
@@ -256,6 +256,7 @@ Update later with `claude plugin marketplace update elusyon-graphcraft-memory`, 
 | `/graph-memory-undo [session id]` | Take a session's facts back out (default: the last one). |
 | `/graph-rename <session id or last> <name>` | Give a session your own name; later captures keep it. |
 | `/graph-merge [<name> into <name>]` | List nodes likely saved twice under two names, or join one pair; `/graph-merge undo` takes the last join back (also in the pane's Duplicates section). |
+| `/graph-compact` | Graph compact now, at any size and with the setting off: save this session to memory, write a resume note, clear, and carry on in a fresh session. |
 | `/graph-vault <folder>` | Write memory as an Obsidian vault into that folder, kept up to date after each session. `/graph-vault now`, `/graph-vault off`. |
 | `/graph-export` | Save all memory to one file in Downloads. |
 | `/graph-import <file>` | Merge an export on another PC (a copy of the graph is kept first; importing twice changes nothing). |

@@ -251,6 +251,7 @@ Replaces auto-compact with a handoff at a turn boundary. In the hook, module var
   request quoted; Claude's last reply word for word, 3,000 characters at most; edited files; `git status`); then `/clear`, and at `classic.SessionStart` source `clear` a seed
   prompt `[graph compact] ... Read the resume note at <path>`. Recall adds the project brief to it as to any first
   message.
+- **By hand:** `/graph-compact` runs the same handoff now, whatever the size and the setting (not while one runs).
 - **Guards:** once per session (`compacted:<session>` in the store); at most 2 in a row without a message of the
   person's; off while `CLAUDE_CODE_PLUGIN_DIRS` names auto-handoff (one toast says why). Any failure leaves the
   session going as it is.
