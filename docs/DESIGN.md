@@ -60,6 +60,10 @@ file again changes nothing, so two PCs can swap files back and forth.
    facts and descriptions already given are left out, since they are still in the conversation; a closing line says
    how many still apply. The pane still lists them, marked `again`. The list lives in `<data>/sent/`, kept 3 days.
    One-line summary shown to the user ("memory: 9 facts, 4 ms").
+5. **Project brief**, once a session (and round), before the facts, even when the prompt names nothing: the
+   folder's project with its tag, up to 5 open problems and the 3 latest decisions (pane.py's project view, the same
+   data as the band above the prompt), 1,200 characters at most. Sent key `p:<project id>`; only the first prompt
+   builds it (~17 ms). `memory_search` never gets it.
 
 Later: a meaning-based seed (local embeddings) for prompts that name nothing exactly ("that thing from yesterday").
 

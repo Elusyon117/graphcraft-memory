@@ -21,6 +21,8 @@ Steps:
    on a short path between two of them (how they connect) gets PATH per pair it bridges. So an old decision and its reason are not crowded out by many newer, lighter notes
    about the same thing, while a weighty fact one link out still beats a trivial one next to the seed.
 4. Trim: at most MAX_FACTS facts and MAX_CHARS characters (about 400 tokens).
+5. Once a session (prompt hook only), before the facts: the folder's project in a few lines, its tag, open problems
+   and latest decisions (pane.py's project view), BRIEF_CHARS at most, sent even when the prompt names nothing.
 """
 import argparse
 import json
@@ -104,6 +106,25 @@ def project_seed(db, cwd: str) -> set:
                       " UNION SELECT a.entity_id FROM aliases a JOIN entities e ON e.id=a.entity_id"
                       " WHERE e.type='PROJECT' AND a.norm=?", (name, name))
     return {r[0] for r in rows}
+
+
+BRIEF_CHARS = 1200  # about 300 tokens
+
+
+def project_brief(db, cwd: str) -> tuple:
+    """("p:<project id>", text): this folder's project in a few lines; ("", "") when memory has none."""
+    import pane  # pane imports this module, so not at the top
+    v = pane.project_view(db, cwd)
+    open_ = [p["name"] for p in v["problems"] if not p["fixed"]][:5]
+    if not v["project"] or not (open_ or v["decisions"]):
+        return "", ""
+    lines = [f"graphcraft-memory, this project: {v['project']}" + (f" (# {v['tag']})" if v["tag"] else "")]
+    if open_:
+        lines.append("Open problems: " + "; ".join(open_))
+    if v["decisions"]:
+        lines.append("Latest decisions: " + "; ".join(v["decisions"][:3]))
+    text = "\n".join(lines)
+    return "p:" + sorted(project_seed(db, cwd))[0], text if len(text) <= BRIEF_CHARS else text[:BRIEF_CHARS - 1] + "…"
 
 
 def walk(db, seeds: set, hops: int, later: dict | None = None) -> dict:
@@ -278,6 +299,21 @@ def recall(prompt: str, cwd: str = "", hops: int | None = None, db=None, max_fac
         with closing(db):
             return recall(prompt, cwd, hops, db, max_facts, max_chars, seeds, with_project, session)
 
+    # The project brief: once a session, from the prompt hook only (it passes session; memory_search does not).
+    sent = _load_sent(session) if session else set()
+    mine = sorted(project_seed(db, cwd)) if session and with_project else []
+    # building it costs ~17 ms, so only when it was not sent yet
+    head_key, head = project_brief(db, cwd) if mine and "p:" + mine[0] not in sent else ("", "")
+
+    def with_head(out: dict) -> dict:
+        if head:
+            out["context"] = head + ("\n\n" + out["context"] if out["context"] else "")
+            out["brief"] = head
+            if not out.get("_saved"):
+                _save_sent(session, sent | {head_key})
+        out.pop("_saved", None)
+        return out
+
     fuzzy = set()
     if seeds is None:
         seeds = _ids_for(db, ngrams(prompt))
@@ -285,7 +321,7 @@ def recall(prompt: str, cwd: str = "", hops: int | None = None, db=None, max_fac
     seeds = set(seeds)
     if not seeds and not fuzzy:  # nothing named: the project alone would only add noise
         empty["ms"] = (time.perf_counter() - t0) * 1000
-        return empty
+        return with_head(empty)
     named = sorted(seeds)
     later = {s: 1 for s in fuzzy}
     if with_project:  # context, not the subject: one step out when a name was said, two when only words matched
@@ -340,7 +376,6 @@ def recall(prompt: str, cwd: str = "", hops: int | None = None, db=None, max_fac
 
     # What this session was already given still sits in the conversation: send only what is new (the pane still
     # lists everything recalled, marked "again"). Kept per session in a small file, so warm and cold runs agree.
-    sent = _load_sent(session) if session else set()
     now = time.time()
     lines, size, new_keys, again = [], len(HEADER), [], 0
     for t in triples[:max_facts]:
@@ -379,9 +414,9 @@ def recall(prompt: str, cwd: str = "", hops: int | None = None, db=None, max_fac
     ms = (time.perf_counter() - t0) * 1000
     if not kept:
         empty["ms"] = ms
-        return empty
-    if session and new_keys:
-        _save_sent(session, sent | set(new_keys))
+        return with_head(empty)
+    if session and (new_keys or head):
+        _save_sent(session, sent | set(new_keys) | ({head_key} if head else set()))
     tail = f"\n({again} more linked facts were given earlier in this session and still apply.)" if again else ""
     if lines:
         context = (HEADER + "\n" + "\n".join(lines) + ("\nwhere:\n" + "\n".join(notes) if notes else "")
@@ -393,8 +428,8 @@ def recall(prompt: str, cwd: str = "", hops: int | None = None, db=None, max_fac
         marks_ = ",".join("?" * len(ids_))
         return [r[0] for r in db.execute(f"SELECT name FROM entities WHERE id IN ({marks_})", sorted(ids_))]  # noqa: S608
     matched = names(named) + ["~" + n for n in names(fuzzy - set(named))]  # ~: found by its words, not its name
-    return {"facts": len(kept), "new": len(lines), "ms": ms, "summary": f"memory: {len(kept)} facts" + (f" ({len(lines)} new)" if again else "") + f", {ms:.0f} ms",
-            "context": context, "triples": kept, "matched": matched, "more": len(triples) - len(kept)}
+    return with_head({"_saved": True, "facts": len(kept), "new": len(lines), "ms": ms, "summary": f"memory: {len(kept)} facts" + (f" ({len(lines)} new)" if again else "") + f", {ms:.0f} ms",
+            "context": context, "triples": kept, "matched": matched, "more": len(triples) - len(kept)})
 
 
 def main(argv=None) -> int:

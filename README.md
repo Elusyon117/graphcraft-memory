@@ -45,7 +45,8 @@ Every fact says which session (or mod) it came from, so it can be traced and tak
 **What it costs.** About 350–450 tokens on a message that names something you have worked on, nothing on one that
 does not ("yes, release it"). Facts already given earlier in the session are not sent again (they are still in the
 conversation), so follow-up messages cost much less: on eight typical messages in one session, about 2,000 tokens in
-all. The two tools add about 1,100 tokens to each request (cached). Learning runs as a separate small-model call, not
+all. The first message of a session also gets the project in a few lines (its open problems and latest
+decisions), about 50–300 tokens once. The two tools add about 1,100 tokens to each request (cached). Learning runs as a separate small-model call, not
 in your conversation, and the pane, map and settings cost no tokens at all.
 
 ## How it works

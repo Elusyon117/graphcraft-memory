@@ -700,7 +700,7 @@ export const register: Register = (on, options) => {
     $.ui.status(out.facts > 0 ? out.summary : undefined)
     await update($, used, () => ({ matched: out.matched ?? [], more: out.more ?? 0, facts: out.triples ?? [] }))
     await update($, briefShown, () => false)
-    if (out.facts === 0) return next(e)
+    if (!out.context) return next(e) // a first prompt naming nothing may still carry the project brief
     return next({ ...e, context: [...(e.context ?? []), out.context] })
   })
   // No .catch: the engine lets a prompt through when a prompt.submit hook throws, which is what memory should do.

@@ -118,6 +118,15 @@ class SentOnceTest(SettingsTest):
         self.assertTrue(out["context"].startswith("graphcraft-memory: the "))
         self.assertLess(len(out["context"]), 140)
 
+    def test_project_brief_once_a_session(self):
+        first = recall.recall("hello there", A, db=self.db, session="s3.0")  # names nothing: the brief alone
+        self.assertTrue(first["context"].startswith("graphcraft-memory, this project: Campfires"))
+        self.assertIn("Latest decisions: Choice", first["context"])
+        self.assertLessEqual(len(first["brief"]), recall.BRIEF_CHARS)
+        self.assertNotIn("this project:", recall.recall("Campfires", A, db=self.db, session="s3.0")["context"])
+        self.assertNotIn("this project:", recall.recall("Campfires", A, db=self.db)["context"])  # memory_search
+        self.assertEqual(recall.recall("hello there", B, db=self.db, session="s4.0")["context"], "")  # no decisions
+
 
 if __name__ == "__main__":
     unittest.main()

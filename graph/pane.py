@@ -93,7 +93,8 @@ def project_view(db, cwd: str) -> dict:
     for p in problems:
         del p["at"]
     tag = (store.project_tags().get(next(iter(sorted(seeds)))) or {}).get("tag", "")
-    return {"project": name, "tag": tag, "brief": brief, "problems": problems[:MAX_PROBLEMS]}
+    return {"project": name, "tag": tag, "brief": brief, "problems": problems[:MAX_PROBLEMS],
+            "decisions": [d[1] for d in decisions[:MAX_PROBLEMS]]}
 
 
 def state(cwd: str = "") -> dict:
